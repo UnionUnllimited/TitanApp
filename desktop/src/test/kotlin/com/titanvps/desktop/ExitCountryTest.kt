@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -264,4 +265,25 @@ class ExitCountryTest {
         assertEquals(listOf("bal"), XrayConfigs.pingTags(auto.xrayJson, auto.proxyTag))
     }
 
+    @Test
+    fun hostsNotLookedUpInTimeAreLeftOutAndTheCheckGoesOn() {
+        val start = System.nanoTime()
+        val found = ConnectionCheck.lookup(listOf("nl.example.com", "de.example.org", "fi.example.com"), ms = 300) { h ->
+            when (h) {
+                "nl.example.com" -> listOf("192.0.2.10")
+                // A resolver that doesn't answer (DNS down or slow on this PC).
+                "de.example.org" -> { Thread.sleep(20_000); listOf("198.51.100.20") }
+                else -> throw java.net.UnknownHostException(h)
+            }
+        }
+        val took = (System.nanoTime() - start) / 1_000_000
+        assertEquals(mapOf("nl.example.com" to listOf("192.0.2.10")), found)
+        assertTrue("took $took ms", took < 3_000)
+        // More hosts than it looks up at once: each still within the time in all.
+        val many = (1..40).map { "n$it.example.com" }
+        val t0 = System.nanoTime()
+        val slow = ConnectionCheck.lookup(many, ms = 300) { Thread.sleep(20_000); listOf("192.0.2.1") }
+        assertTrue(slow.isEmpty())
+        assertTrue((System.nanoTime() - t0) / 1_000_000 < 3_000)
+    }
 }

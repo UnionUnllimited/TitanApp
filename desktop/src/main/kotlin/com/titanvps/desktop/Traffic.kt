@@ -134,7 +134,7 @@ object ConnectionCheck {
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS)
             .build()
         // Never the check's failure: no country at worst.
-        fun country(ip: String?) = server?.let { runCatching { ExitCountry.of(it, servers, ip, ::lookup) }.getOrNull() }
+        fun country(ip: String?) = server?.let { runCatching { ExitCountry.of(it, servers, ip) { hosts -> lookup(hosts) } }.getOrNull() }
         val exit = async { exitAddress(client) }
         val start = System.nanoTime()
         val why = try {
@@ -165,15 +165,19 @@ object ConnectionCheck {
         trace.lines().mapNotNull { l -> l.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()["ip"]
 
     /**
-     * [hosts] (a balancer's own, from its config) as this PC resolves them: all at once, within
-     * [LOOKUP_MS] in all; one not answered by then is left out.
+     * [hosts] (a balancer's own, from its config) as this PC resolves them ([resolve]): all at
+     * once, within [ms] in all; one not answered by then is left out.
      */
-    private fun lookup(hosts: List<String>): Map<String, List<String>> {
+    internal fun lookup(
+        hosts: List<String>,
+        ms: Long = LOOKUP_MS,
+        resolve: (String) -> List<String> = { h -> InetAddress.getAllByName(h).map { it.hostAddress } },
+    ): Map<String, List<String>> {
         if (hosts.isEmpty()) return emptyMap()
         val pool = Executors.newFixedThreadPool(minOf(hosts.size, 16)) { r -> Thread(r).apply { isDaemon = true } }
         try {
-            val pending = hosts.associateWith { h -> pool.submit(Callable { InetAddress.getAllByName(h).map { it.hostAddress } }) }
-            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOOKUP_MS)
+            val pending = hosts.associateWith { h -> pool.submit(Callable { resolve(h) }) }
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(ms)
             return pending.mapNotNull { (h, f) ->
                 runCatching { f.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS) }.getOrNull()?.let { h to it }
             }.toMap()
