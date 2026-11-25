@@ -137,7 +137,10 @@ object TechMode {
         }.getOrElse(::errorText)
     }
 
-    /** External IP and country from Cloudflare's trace. */
+    /**
+     * External IP and country from Cloudflare's trace: the country an address database gives
+     * it (how sites see it), not the server's own that Проверить соединение shows.
+     */
     fun externalIp(proxyPort: Int): String {
         var error = ""
         for (url in TRACE) {
@@ -145,7 +148,7 @@ object TechMode {
                 client(proxyPort).newCall(Request.Builder().url(url).header("User-Agent", Config.TITAN_UA).build()).execute().use { r ->
                     val map = r.body.string().lines().mapNotNull { l -> l.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
                     val ip = map["ip"] ?: throw IllegalStateException("нет ip= в ответе")
-                    return "$ip · ${map["loc"] ?: "?"}"
+                    return "$ip · ${map["loc"] ?: "?"} (страна по данным Cloudflare)"
                 }
             }.onFailure { error = errorText(it) }
         }

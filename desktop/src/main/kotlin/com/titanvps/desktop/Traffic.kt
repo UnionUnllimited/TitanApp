@@ -3,8 +3,11 @@ package com.titanvps.desktop
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,50 +109,76 @@ class TrafficMonitor(private val scope: CoroutineScope) {
 /**
  * Проверить соединение (as on iPhone): a request through the running core itself, so it
  * shows whether the VPN carries traffic right now, how long a fresh HTTPS request takes and
- * which address the sites see.
+ * which address the sites see; the country is the server's own, as its name says ([ExitCountry]).
  */
 object ConnectionCheck {
     /** The same page a ping loads. */
     private const val PROBE_URL = "https://www.gstatic.com/generate_204"
+    /** How long the lookups of a balancer's hosts may take in all (only to find its server by the exit's address). */
+    private const val LOOKUP_MS = 2000L
 
     sealed interface Status {
         data object Idle : Status
         data object Checking : Status
+        /** [country]: the code of the server's flag ("nl", [ExitCountry]); null: none shown. */
         data class Ok(val ms: Long, val ip: String?, val country: String?) : Status
         data class Failed(val why: String) : Status
     }
 
-    /** [proxyPort]: the core's local HTTP inbound. */
-    suspend fun run(proxyPort: Int): Status = withContext(Dispatchers.IO) {
+    /** [proxyPort]: the core's local HTTP inbound; [server]: the one it runs, [servers]: its subscription's. */
+    suspend fun run(proxyPort: Int, server: Server?, servers: List<Server>): Status = withContext(Dispatchers.IO) {
         // A new client each time: a new connection, as a ping measures it.
         val client = OkHttpClient.Builder()
             .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort)))
             .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
             .connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).callTimeout(10, TimeUnit.SECONDS)
             .build()
+        // Never the check's failure: no country at worst.
+        fun country(ip: String?) = server?.let { runCatching { ExitCountry.of(it, servers, ip, ::lookup) }.getOrNull() }
         val exit = async { exitAddress(client) }
         val start = System.nanoTime()
         val why = try {
             client.newCall(Request.Builder().url(PROBE_URL).head().header("User-Agent", Config.TITAN_UA).build()).execute().close()
             val ms = (System.nanoTime() - start) / 1_000_000
             val e = exit.await()
-            return@withContext Status.Ok(ms, e?.first, e?.second)
+            return@withContext Status.Ok(ms, e?.first, country(e?.first))
         } catch (e: Exception) {
             e.message ?: e.javaClass.simpleName
         }
         // Google didn't answer but Cloudflare did: the VPN carries traffic (the panel's
         // routing may send Google another way), so it isn't "no answer".
         val e = exit.await()
-        if (e?.first != null && e.third != null) Status.Ok(e.third!!, e.first, e.second) else Status.Failed(why)
+        if (e?.first != null && e.second != null) Status.Ok(e.second!!, e.first, country(e.first)) else Status.Failed(why)
     }
 
-    /** The exit's address and country from Cloudflare's trace (ip= and loc=), and how long it took. */
-    private fun exitAddress(client: OkHttpClient): Triple<String?, String?, Long?>? = runCatching {
+    /** The exit's address from Cloudflare's trace and how long it took. */
+    private fun exitAddress(client: OkHttpClient): Pair<String?, Long?>? = runCatching {
         val start = System.nanoTime()
         client.newCall(Request.Builder().url("https://1.1.1.1/cdn-cgi/trace").header("User-Agent", Config.TITAN_UA).build()).execute().use { r ->
             val ms = (System.nanoTime() - start) / 1_000_000
-            val fields = r.body.string().lines().mapNotNull { l -> l.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
-            Triple(fields["ip"], fields["loc"], ms)
+            exitIp(r.body.string()) to ms
         }
     }.getOrNull()
+
+    /** ip= of Cloudflare's trace; its loc= (an address database's country) is not used. */
+    internal fun exitIp(trace: String): String? =
+        trace.lines().mapNotNull { l -> l.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()["ip"]
+
+    /**
+     * [hosts] (a balancer's own, from its config) as this PC resolves them: all at once, within
+     * [LOOKUP_MS] in all; one not answered by then is left out.
+     */
+    private fun lookup(hosts: List<String>): Map<String, List<String>> {
+        if (hosts.isEmpty()) return emptyMap()
+        val pool = Executors.newFixedThreadPool(minOf(hosts.size, 16)) { r -> Thread(r).apply { isDaemon = true } }
+        try {
+            val pending = hosts.associateWith { h -> pool.submit(Callable { InetAddress.getAllByName(h).map { it.hostAddress } }) }
+            val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(LOOKUP_MS)
+            return pending.mapNotNull { (h, f) ->
+                runCatching { f.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS) }.getOrNull()?.let { h to it }
+            }.toMap()
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 }

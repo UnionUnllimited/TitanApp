@@ -110,6 +110,8 @@ class AppState {
     var updateDialog by mutableStateOf(false)
     /** Local HTTP inbound of the running core (updates download through it). */
     private var proxyPort = 0
+    /** The server the running core was started with and its subscription's servers (Проверить соединение's country). */
+    private var inUse: Pair<Server, List<Server>>? = null
     private var updateJob: kotlinx.coroutines.Job? = null
     private var notifiedBuild = 0
     /** Bumped by each check or install and by closing the dialog: one closed meanwhile does nothing more. */
@@ -600,6 +602,7 @@ class AppState {
                         }
                         proxyPort = http
                         metricsPort = metrics
+                        inUse = server to sub.servers
                         true
                     }
                 }
@@ -727,7 +730,7 @@ class AppState {
             for (attempt in 0 until if (auto) 3 else 2) {
                 if (attempt > 0) kotlinx.coroutines.delay(1500)
                 val port = proxyPort.takeIf { it > 0 } ?: return@launch
-                result = ConnectionCheck.run(port)
+                result = ConnectionCheck.run(port, inUse?.first, inUse?.second.orEmpty())
                 if (result is ConnectionCheck.Status.Ok) break
             }
             check = result

@@ -170,24 +170,34 @@ object XrayConfigs {
     }
 
     /** Outbounds worth pinging: balancer members if the catch-all rule goes to a balancer. */
-    fun pingTags(serverJson: String, proxyTag: String, max: Int = 100): List<String> {
-        val cfg = runCatching { JSONObject(serverJson) }.getOrNull() ?: return listOf(proxyTag)
-        val routing = cfg.optJSONObject("routing") ?: return listOf(proxyTag)
-        val rules = routing.optJSONArray("rules") ?: return listOf(proxyTag)
+    fun pingTags(serverJson: String, proxyTag: String, max: Int = 100): List<String> =
+        balancerMembers(serverJson)?.take(max)?.ifEmpty { null } ?: listOf(proxyTag)
+
+    /**
+     * The proxy outbounds the balancer of the catch-all rule (no domain, ip, port or protocol)
+     * picks from, in the config's order; null when that rule goes to no balancer. [fallback]:
+     * also its fallbackTag (taken when every member looks dead), if that is a proxy outbound.
+     */
+    fun balancerMembers(serverJson: String, fallback: Boolean = false): List<String>? {
+        val cfg = runCatching { JSONObject(serverJson) }.getOrNull() ?: return null
+        val routing = cfg.optJSONObject("routing") ?: return null
+        val rules = routing.optJSONArray("rules") ?: return null
         val balancerTag = (0 until rules.length()).mapNotNull { rules.optJSONObject(it) }
             .lastOrNull { r ->
                 r.optString("balancerTag").isNotEmpty() && !r.has("domain") && !r.has("ip") && !r.has("port") && !r.has("protocol")
-            }?.optString("balancerTag") ?: return listOf(proxyTag)
-        val balancers = routing.optJSONArray("balancers") ?: return listOf(proxyTag)
+            }?.optString("balancerTag") ?: return null
+        val balancers = routing.optJSONArray("balancers") ?: return null
         val balancer = (0 until balancers.length()).mapNotNull { balancers.optJSONObject(it) }
-            .firstOrNull { it.optString("tag") == balancerTag } ?: return listOf(proxyTag)
+            .firstOrNull { it.optString("tag") == balancerTag } ?: return null
         val selectors = balancer.optJSONArray("selector")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
-        val outbounds = cfg.optJSONArray("outbounds") ?: return listOf(proxyTag)
-        return (0 until outbounds.length()).mapNotNull { outbounds.optJSONObject(it) }
+        val outbounds = cfg.optJSONArray("outbounds") ?: return null
+        val proxies = (0 until outbounds.length()).mapNotNull { outbounds.optJSONObject(it) }
             .filter { it.optString("protocol") !in SERVICE_PROTOCOLS }
             .map { it.optString("tag") }
-            .filter { tag -> tag.isNotEmpty() && selectors.any { tag.startsWith(it) } }
-            .take(max).ifEmpty { listOf(proxyTag) }
+            .filter { it.isNotEmpty() }
+        val members = proxies.filter { tag -> selectors.any { tag.startsWith(it) } }
+        val extra = balancer.optString("fallbackTag").takeIf { fallback && it in proxies && it !in members }
+        return members + listOfNotNull(extra)
     }
 
     /** Identity of an outbound regardless of its tag (same node in several configs → one probe). */
