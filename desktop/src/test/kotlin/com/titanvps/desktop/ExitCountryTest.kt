@@ -50,8 +50,30 @@ class ExitCountryTest {
         // Whatever address the sites see, or none (Cloudflare didn't answer).
         assertEquals("nl", ExitCountry.of(servers.named("🇳🇱 Нидерланды"), servers, "203.0.113.99", noLookup))
         assertEquals("de", ExitCountry.of(servers.named("🇩🇪 Германия"), servers, null, noLookup))
-        // A balancer named with a flag: that flag too, as the panel names it.
-        assertEquals("eu", ExitCountry.of(servers.named("🇪🇺 Европа"), servers, "198.51.100.20", noLookup))
+    }
+
+    @Test
+    fun aBalancerWithAFlagIsTheServerItGoesOutThrough() {
+        val servers = subscription(
+            row("🇳🇱 Нидерланды", node("proxy", "192.0.2.10")),
+            row("🇩🇪 Германия", node("proxy", "198.51.100.20")),
+            balancer("🇪🇺 Европа", node("bal", "192.0.2.10"), node("bal-2", "198.51.100.20")),
+            // One of its nodes is the Netherlands' by that one's own row.
+            balancer("🇩🇪 Германия и резерв", node("bal", "198.51.100.21"), node("bal-2", "192.0.2.10")),
+            // Over nodes no row of their own has: its own flag names them before another balancer's.
+            balancer("🇩🇪 Германия 2", node("bal", "198.51.100.22"), node("bal-2", "198.51.100.23")),
+            balancer("🇪🇺 Европа 2", node("bal", "198.51.100.22"), node("bal-2", "198.51.100.23")),
+        )
+        val europe = servers.named("🇪🇺 Европа")
+        assertEquals("de", ExitCountry.of(europe, servers, "198.51.100.20", noLookup))
+        assertEquals("nl", ExitCountry.of(europe, servers, "192.0.2.10", noLookup))
+        assertNull(ExitCountry.of(europe, servers, "203.0.113.99", noLookup))
+        val reserve = servers.named("🇩🇪 Германия и резерв")
+        assertEquals("nl", ExitCountry.of(reserve, servers, "192.0.2.10", noLookup))
+        assertEquals("de", ExitCountry.of(reserve, servers, "198.51.100.21", noLookup))
+        assertNull(ExitCountry.of(reserve, servers, null, noLookup))
+        assertEquals("de", ExitCountry.of(servers.named("🇩🇪 Германия 2"), servers, null, noLookup))
+        assertEquals("eu", ExitCountry.of(servers.named("🇪🇺 Европа 2"), servers, null, noLookup))
     }
 
     @Test
@@ -210,6 +232,22 @@ class ExitCountryTest {
     }
 
     @Test
+    fun aBalancerRowsSpareIsNotNamedByItsFlag() {
+        // «🇩🇪 Германия» falls back to a spare when every German node looks dead; no row names the spare.
+        val germany = balancer("🇩🇪 Германия", node("bal-de1", "198.51.100.21"), node("spare", "203.0.113.5"))
+        germany.getJSONObject("routing").getJSONArray("balancers").getJSONObject(0).put("fallbackTag", "spare")
+        val servers = subscription(
+            germany,
+            balancer("⚡ АВТО", node("bal-1", "198.51.100.21"), node("bal-2", "203.0.113.5")),
+        )
+        val auto = servers.named("⚡ АВТО")
+        // Not all of one country for that, and the spare's country is unknown.
+        assertNull(ExitCountry.of(auto, servers, null, noLookup))
+        assertNull(ExitCountry.of(auto, servers, "203.0.113.5", noLookup))
+        assertEquals("de", ExitCountry.of(auto, servers, "198.51.100.21", noLookup))
+    }
+
+    @Test
     fun aBalancersFallbackCanBePickedToo() {
         val config = balancer("⚡ АВТО", node("bal", "192.0.2.10"), node("spare", "198.51.100.20"))
         config.getJSONObject("routing").getJSONArray("balancers").getJSONObject(0).put("fallbackTag", "spare")
@@ -225,4 +263,5 @@ class ExitCountryTest {
         // The ping still measures its members only.
         assertEquals(listOf("bal"), XrayConfigs.pingTags(auto.xrayJson, auto.proxyTag))
     }
+
 }

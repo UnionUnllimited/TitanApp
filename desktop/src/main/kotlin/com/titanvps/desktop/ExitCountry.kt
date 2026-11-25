@@ -14,21 +14,21 @@ import org.json.JSONObject
 internal object ExitCountry {
     /**
      * [server]'s country code ("nl"), or null: none shown, only the time.
-     * - A name with a flag: that flag.
-     * - No flag, a balancer (АВТО, «Безлимитные · все серверы»): the flag of every server it
-     *   can pick, if they all have one and the same; else that of the one whose own address is
-     *   [exitIp] (Cloudflare's ip=), as written or as [lookup] resolves the balancer's own hosts
-     *   on this PC (asked once, only then); several there with different flags, or none: null.
-     * - No flag otherwise: null.
+     * - One server: its flag; none in its name: null.
+     * - A balancer (АВТО, «Безлимитные · все серверы», a row with a flag over several): the flag
+     *   of every server it can pick, if they all have one and the same; else that of the one
+     *   whose own address is [exitIp] (Cloudflare's ip=), as written or as [lookup] resolves the
+     *   balancer's own hosts on this PC (asked once, only then); several there with different
+     *   flags, or none: null.
      * A balancer's server is known by the rows of the same tab (Страны / Обходы) with a flag
-     * whose way out is that server ([key]): a row of that one server first, else a balancer row
-     * with a flag over it («🇩🇪 Германия» over its nodes); rows that disagree name none.
+     * whose way out is that server ([key]): a row of that one server first, else the balancer's
+     * own flag, else another balancer row with a flag over it («🇩🇪 Германия» over its nodes);
+     * rows that disagree name none.
      * [servers]: the subscription's; [lookup]: hosts → their addresses (one not resolved in
      * time is missing).
      */
     fun of(server: Server, servers: List<Server>, exitIp: String?, lookup: (List<String>) -> Map<String, List<String>>): String? {
-        flagOf(server)?.let { return it }
-        val members = XrayConfigs.balancerMembers(server.xrayJson, fallback = true) ?: return null
+        val members = XrayConfigs.balancerMembers(server.xrayJson, fallback = true) ?: return flagOf(server)
         val exits = exits(server.xrayJson, members)
         val flags = flags(server, servers)
         // Every server it can pick is in one country.
@@ -50,15 +50,17 @@ internal object ExitCountry {
     private fun flags(server: Server, servers: List<Server>): Map<String, String?> {
         val group = ServerGroups.groupOf(server)
         val own = HashMap<String, MutableSet<String>>()
+        val mine = HashMap<String, MutableSet<String>>()
         val over = HashMap<String, MutableSet<String>>()
         for (row in servers) {
             if (ServerGroups.isHidden(row) || ServerGroups.groupOf(row) != group) continue
             val flag = flagOf(row) ?: continue
-            val members = XrayConfigs.balancerMembers(row.xrayJson, fallback = true)
-            val into = if (members == null) own else over
+            // A balancer row's flag names its members, not the spare it falls back to (any country).
+            val members = XrayConfigs.balancerMembers(row.xrayJson)
+            val into = if (members == null) own else if (row.id == server.id) mine else over
             for (e in exits(row.xrayJson, members ?: listOf(row.proxyTag))) into.getOrPut(e.key) { HashSet() } += flag
         }
-        return (own.keys + over.keys).associateWith { (own[it] ?: over.getValue(it)).singleOrNull() }
+        return (own.keys + mine.keys + over.keys).associateWith { (own[it] ?: mine[it] ?: over.getValue(it)).singleOrNull() }
     }
 
     /** One way out: which server ([key]) and that server's host. */
