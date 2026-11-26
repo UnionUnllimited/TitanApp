@@ -45,6 +45,7 @@ import com.titanvps.app.core.XrayConfigs
 import com.titanvps.app.core.XrayCore
 import com.titanvps.app.data.Flags
 import com.titanvps.app.data.Fmt
+import com.titanvps.app.data.NewsItem
 import com.titanvps.app.data.Server
 import com.titanvps.app.data.ServerGroups
 import com.titanvps.app.data.ServerOrder
@@ -122,6 +123,7 @@ class TitanVpnService : VpnService() {
 
     private var wifiJob: Job? = null
     private var updateJob: Job? = null
+    private var newsJob: Job? = null
     private var watchdogJob: Job? = null
     @Volatile private var restartJob: Job? = null
     @Volatile private var stepJob: Job? = null
@@ -352,6 +354,7 @@ class TitanVpnService : VpnService() {
             VpnStatus.set(VpnState.Connected(target.name, since))
             showStatus(Status.CONNECTED, target.name, since)
             watchUpdates()
+            watchNews()
             if (refreshAfter) scope.launch { runCatching { repo.refresh() } }
         } catch (e: Exception) {
             Log.w("Titan", "connect failed", e)
@@ -584,6 +587,7 @@ class TitanVpnService : VpnService() {
         showStatus(Status.CONNECTED, server.name, since)
         // A revive that failed at first connects here.
         if (updateJob == null) watchUpdates()
+        if (newsJob == null) watchNews()
     }
 
     /**
@@ -800,6 +804,50 @@ class TitanVpnService : VpnService() {
                 .setAutoCancel(true)
                 .build()
         )
+    }
+
+    /**
+     * While connected: «Новости» asked every hour (NewsRepository: direct, or through the VPN if
+     * that is blocked), and a post neither seen nor notified yet raises one notification. Not
+     * while the app is on screen: its dot shows it there.
+     */
+    private fun watchNews() {
+        newsJob?.cancel()
+        newsJob = scope.launch {
+            delay(30_000)
+            while (true) {
+                runCatching {
+                    val app = TitanApp.get(this@TitanVpnService)
+                    app.news.refresh()
+                    if (!app.isForeground) app.news.takeNotification()?.let(::notifyNews)
+                }
+                delay(60 * 60_000L)
+            }
+        }
+    }
+
+    private fun notifyNews(post: NewsItem) {
+        if (!TitanApp.get(this).settings.notifications.value) return
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(NEWS_CHANNEL_ID, "Новости", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val open = PendingIntent.getActivity(
+            this, 6,
+            Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_NEWS, true)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val text = post.text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
+        val builder = NotificationCompat.Builder(this, NEWS_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_shield)
+            .setContentTitle("Новости Titan VPS: ${post.title}")
+            .setContentIntent(open)
+            .setAutoCancel(true)
+        if (text != null) {
+            builder.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(post.text.take(600)))
+        }
+        runCatching { nm.notify(NEWS_ID, builder.build()) }
     }
 
     private fun isBypass(server: Server, all: List<Server>) =
@@ -1113,6 +1161,8 @@ class TitanVpnService : VpnService() {
         restartJob = null
         updateJob?.cancel()
         updateJob = null
+        newsJob?.cancel()
+        newsJob = null
         pluginDeaths = 0
         bypassJob?.cancel()
         bypassJob = null
@@ -1634,6 +1684,8 @@ class TitanVpnService : VpnService() {
         private const val ALERT_CHANNEL_ID = "whitelist"
         private const val UPDATE_CHANNEL_ID = "updates"
         private const val UPDATE_ID = 3
+        private const val NEWS_CHANNEL_ID = "news"
+        private const val NEWS_ID = 6
         private const val ALERT_ID = 2
         /** «Ограничения сняты» and the offers to go back from a bypass. */
         private const val RETURN_ID = 4

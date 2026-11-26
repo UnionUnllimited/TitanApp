@@ -102,6 +102,12 @@ class MainActivity : ComponentActivity() {
             viewModel.checkUpdate()
             return
         }
+        // A news notification was tapped: Новости.
+        if (intent?.getBooleanExtra(EXTRA_OPEN_NEWS, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_NEWS)
+            AppNav.open(AppNav.NEWS)
+            return
+        }
         // A reminder was tapped: Подписка.
         if (intent?.getBooleanExtra(EXTRA_OPEN_SUBSCRIPTION, false) == true) {
             intent.removeExtra(EXTRA_OPEN_SUBSCRIPTION)
@@ -160,6 +166,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_UPDATE = "open_update"
         /** Opens Подписка (the reminders' notifications). */
         const val EXTRA_OPEN_SUBSCRIPTION = "open_subscription"
+        /** Opens Новости (the news notification). */
+        const val EXTRA_OPEN_NEWS = "open_news"
         private const val KEY_NOTIFICATIONS_ASKED = "notif_asked"
         private const val QUIET_REFRESH_MS = 30 * 60_000L
         private const val NEWS_EVERY_MS = 15 * 60_000L
