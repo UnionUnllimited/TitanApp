@@ -180,7 +180,8 @@ private fun NewsList(
                     }
                 }
             }
-            items(feed.all, key = { it.id }) { item ->
+            // Prefixed: an id can't clash with "empty" or "more".
+            items(feed.all, key = { "post:" + it.id }) { item ->
                 NewsCard(item, isNew = item.id in fresh) { onOpen(item) }
             }
             if (feed.all.isNotEmpty() && feed.next != null) {
