@@ -86,6 +86,15 @@ object Repository {
          * again (as Android after its update), once.
          */
         val reconnectAfterUpdate: Boolean = false,
+        /**
+         * «Новости», kept on this PC only and across Выйти: the newest post seen, seenAt as the
+         * first feed set it (0: none has come yet), the newest post a balloon was raised for.
+         */
+        val newsSeenAt: Long = 0,
+        val newsBaseline: Long = 0,
+        val newsNotifiedAt: Long = 0,
+        /** «Уведомлять о новостях»: a balloon by the tray for a new post while the window is hidden. */
+        val newsNotify: Boolean = true,
     )
 
     fun load(): State = runCatching { stateFile.readText() }.getOrNull()?.let(StateJson::decode) ?: State(null, null, "system")
@@ -125,6 +134,8 @@ internal object StateJson {
             names("excludedApps"), o.optBoolean("autoConnect", false), o.optString("appsMode", "exclude"), names("vpnApps"),
             o.optBoolean("techMode", false), names("favorites"), o.optBoolean("reminders", true), names("reminded"),
             o.optBoolean("reconnectAfterUpdate", false),
+            newsSeenAt = o.optLong("newsSeenAt"), newsBaseline = o.optLong("newsBaseline"),
+            newsNotifiedAt = o.optLong("newsNotifiedAt"), newsNotify = o.optBoolean("newsNotify", true),
         )
     }
 
@@ -136,6 +147,8 @@ internal object StateJson {
             .put("techMode", state.techMode)
             .put("favorites", JSONArray(state.favorites.sorted())).put("reminders", state.reminders)
             .put("reminded", JSONArray(state.reminded.sorted()))
+            .put("newsSeenAt", state.newsSeenAt).put("newsBaseline", state.newsBaseline)
+            .put("newsNotifiedAt", state.newsNotifiedAt).put("newsNotify", state.newsNotify)
         if (state.reconnectAfterUpdate) o.put("reconnectAfterUpdate", true)
         state.subscription?.let { s ->
             o.put("subscription", JSONObject()
