@@ -57,6 +57,10 @@
 - Разбор подписки и правка конфигов на iOS: `ios/TitanVPS/Subscription.swift`
   (`applyTfo` включает TFO по имени сервера или полю `titan`; `fitXhttpInSyn` правит XHTTP для TFO-серверов).
 - То же на Android: `app/src/main/java/com/titanvps/app/core/XrayConfigs.kt`; на Windows: `desktop/src/main/kotlin/com/titanvps/desktop/XrayConfigs.kt`.
+- «Новости» на Android (договор с Titan Control — `docs/BACKEND-NEWS.md`): адрес ленты `app/.../data/TitanControl.kt`,
+  разбор и непрочитанное `data/News.kt`, загрузка, ETag и кэш `filesDir/news.json` `data/NewsRepository.kt`, экран
+  `ui/NewsScreen.kt` (Профиль → «Приложение» → «Новости», точка на вкладке «Профиль»), уведомление раз в час при
+  включённом VPN — `watchNews` в `vpn/TitanVpnService.kt`.
 - Пинг: iOS `ios/TitanVPS/XrayPing.swift`; Android `app/.../core/PingService.kt`; Windows `desktop/.../Repository.kt` (`PingEngine`).
   Пинг серверов в списке — время ответа сервера на новое соединение (рукопожатие прокси, TLS), а не задержка.
   - «Проверить соединение» на Главной Android (`app/.../core/ConnectionCheck.kt`, вид — `ui/home/StatusBlock.kt`):
@@ -233,6 +237,9 @@ Windows `desktop/.../Model.kt`.
   `profile-web-page-url` — вход в личный кабинет; `announce` — объявление (можно `base64:`).
 - Только Android: `profile-title` (можно `base64:`) и `profile-update-interval` — как часто обновлять
   подписку, в часах (по умолчанию 12).
+- `titan-config-url` — адрес конфига Titan Control. iOS читает по нему весь конфиг; Android пока только
+  «Новости» (`news` рядом с ним) и только если адрес https на одном из хостов подписки, иначе
+  `/titan/v1/news` на хосте самой подписки.
 - `sniffing-enable` (Android и iOS): `1` / `true` / `on` или `0` / `false` / `off`, остальное не учитывается.
   Без заголовка и при `1` всё как раньше: сниффинг TUN включён с настройками инбаунда шаблона панели
   (`destOverride`, `routeOnly`, `domainsExcluded`…), по умолчанию `http`, `tls`, `quic` и `routeOnly: false`.
