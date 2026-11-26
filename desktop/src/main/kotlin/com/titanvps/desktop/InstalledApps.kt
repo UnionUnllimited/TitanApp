@@ -41,6 +41,9 @@ object InstalledApps {
         [IO.File]::WriteAllLines(${psQuoted(out)}, ${'$'}lines, (New-Object Text.UTF8Encoding ${'$'}false))
     """.trimIndent()
 
+    /** Windows' own folder: no program to pick there. */
+    private val WINDOWS = Regex("""^[A-Za-z]:\\Windows\\""", RegexOption.IGNORE_CASE)
+
     private val UNINSTALL = listOf(
         WinReg.HKEY_LOCAL_MACHINE to "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
         WinReg.HKEY_LOCAL_MACHINE to "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
@@ -106,13 +109,15 @@ object InstalledApps {
 
     /**
      * One Uninstall key's values as a program; null for none: no name, a Windows component or
-     * an update of another entry, nothing on disk to pick.
+     * an update of another entry, nothing on disk to pick. An icon in Windows' folder is not the
+     * program (an MSI keeps its icon as an .exe in Windows\Installer; others show msiexec.exe):
+     * its install folder still is.
      */
     internal fun uninstallEntry(values: Map<String, String?>, env: (String) -> String? = System::getenv): App? {
         val name = values["DisplayName"]?.trim().orEmpty()
         if (name.isEmpty() || values["SystemComponent"] == "1" || !values["ParentKeyName"].isNullOrBlank()) return null
         if (values["ReleaseType"]?.let { "update" in it.lowercase() || "hotfix" in it.lowercase() } == true) return null
-        val exe = values["DisplayIcon"]?.let { iconExe(expand(it, env)) }?.takeUnless { isUninstaller(name, it) }
+        val exe = values["DisplayIcon"]?.let { iconExe(expand(it, env)) }?.takeUnless { isUninstaller(name, it) || WINDOWS.containsMatchIn(it) }
         val folder = values["InstallLocation"]?.let { AppRules.folder(expand(it, env).trim().trim('"'))?.entry }
             ?: exe?.let { AppRules.folder(it.substringBeforeLast('\\'))?.entry }
         if (exe == null && folder == null) return null
@@ -144,7 +149,6 @@ object InstalledApps {
      */
     internal fun merge(shortcuts: List<App>, registry: List<App>): List<App> {
         fun under(path: String?, folder: String?) = path != null && folder != null && path.startsWith(folder, ignoreCase = true)
-        val windows = Regex("""^[A-Za-z]:\\Windows\\""", RegexOption.IGNORE_CASE)
         val rows = LinkedHashMap<String, App>()
         for (s in shortcuts) {
             // The install folder of the program, if the registry knows it (the shortcut's target
@@ -159,7 +163,7 @@ object InstalledApps {
             if (!covered) rows.putIfAbsent((r.exe ?: r.folder).orEmpty().lowercase(), r)
         }
         return rows.values
-            .filter { a -> a.exe?.let { windows.containsMatchIn(it) } != true && a.folder?.let { windows.containsMatchIn(it) || isRoot(it) } != true }
+            .filter { a -> a.exe?.let { WINDOWS.containsMatchIn(it) } != true && a.folder?.let { WINDOWS.containsMatchIn(it) || isRoot(it) } != true }
             .filterNot { a -> a.exe?.let { AppRules.isOurs(AppRule.Exe(it)) } == true || a.name.equals("Titan VPS", ignoreCase = true) }
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
     }

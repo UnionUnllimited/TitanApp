@@ -72,6 +72,20 @@ class AppPickerTest {
     }
 
     @Test
+    fun anIconInWindowsIsNotTheProgram() {
+        // An MSI keeps its icon as an .exe in Windows\Installer; others point at msiexec.exe. The
+        // program is still there, in its install folder.
+        for (icon in listOf("C:\\Windows\\Installer\\{PRODUCT}\\ToolIcon.exe", "%SystemRoot%\\System32\\msiexec.exe,0")) {
+            val entry = InstalledApps.uninstallEntry(
+                mapOf("DisplayName" to "Tool", "DisplayIcon" to icon, "InstallLocation" to "C:\\Program Files\\Tool\\"),
+                mapOf("SystemRoot" to "C:\\Windows")::get,
+            )
+            assertEquals(InstalledApps.App("Tool", null, "C:\\Program Files\\Tool\\"), entry)
+            assertEquals(listOf("Tool"), InstalledApps.merge(emptyList(), listOfNotNull(entry)).map { it.name })
+        }
+    }
+
+    @Test
     fun displayIconsAndVariables() {
         assertEquals("C:\\A\\a.exe", InstalledApps.iconExe("\"C:\\A\\a.exe\",0"))
         assertEquals("C:\\A\\a.exe", InstalledApps.iconExe("C:\\A\\a.exe,-101"))
