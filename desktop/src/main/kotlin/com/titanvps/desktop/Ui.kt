@@ -2149,7 +2149,9 @@ private fun AppRowView(state: AppState, row: AppRow) {
 /** The program's (or folder's) own icon once read; the generic tile meanwhile or without one. */
 @Composable
 private fun AppIconView(path: String?, on: Boolean) {
+    // produceState keeps its value when path changes, so the old path's icon is cleared first.
     val icon by produceState(path?.let(AppIcons::cached), path) {
+        value = path?.let(AppIcons::cached)
         if (path != null && value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AppIcons.load(path) }
     }
     val bitmap = icon
