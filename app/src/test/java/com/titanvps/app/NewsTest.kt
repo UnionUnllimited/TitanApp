@@ -160,6 +160,14 @@ class NewsTest {
         fun action(json: String) = News.action(JSONObject(json))
         assertEquals(NewsAction.Url("https://example.com/a?b=1", false), action("""{"type":"url","value":"https://example.com/a?b=1"}"""))
         assertEquals(NewsAction.Url("https://example.com/", true), action("""{"type":"url","value":"https://example.com/","inApp":true}"""))
+        // «HTTPS://» (the panel takes it) in lower case: Android matches the scheme case-sensitively.
+        // The rest as sent.
+        assertEquals(NewsAction.Url("https://Example.com/A?b=C", false), action("""{"type":"url","value":"HTTPS://Example.com/A?b=C"}"""))
+        assertEquals(NewsAction.Url("https://example.com/pay?x=%2B", false), action("""{"type":"url","value":" Https://example.com/pay?x=%2B "}"""))
+        // No user info (as the panel), no «\» (OkHttp reads it as «/», Android's Uri doesn't).
+        assertNull(action("""{"type":"url","value":"https://user@example.com/"}"""))
+        assertNull(action("""{"type":"url","value":"https://user:pass@example.com/"}"""))
+        assertNull(action("""{"type":"url","value":"https://example.com\\@example.org/"}"""))
         assertEquals(NewsAction.Tariffs, action("""{"type":"tariffs"}"""))
         assertEquals(NewsAction.Packs, action("""{"type":"packs"}"""))
         assertEquals(NewsAction.Cabinet, action("""{"type":"cabinet"}"""))

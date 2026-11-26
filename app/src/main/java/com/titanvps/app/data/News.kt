@@ -128,7 +128,7 @@ object News {
         val type = (o?.opt("type") as? String)?.trim()?.lowercase() ?: return null
         val value = o.opt("value") as? String
         return when (type) {
-            "url" -> value?.trim()?.takeIf { it.length <= MAX_URL && it.toHttpUrlOrNull()?.isHttps == true }
+            "url" -> value?.trim()?.takeIf { it.length <= MAX_URL }?.let(::httpsUrl)
                 ?.let { NewsAction.Url(it, o.opt("inApp") == true) }
             "screen" -> NewsAction.Tab.entries.firstOrNull { it.wire == value?.trim()?.lowercase() }?.let(NewsAction::Screen)
             "copy" -> value?.takeIf { it.isNotBlank() && it.length <= MAX_COPY }?.let(NewsAction::Copy)
@@ -146,6 +146,19 @@ object News {
         "support" -> NewsAction.Support
         "bot" -> NewsAction.Bot
         else -> null
+    }
+
+    /**
+     * The address a `url` button opens, or null. «https» in lower case: Android matches a link's
+     * scheme case-sensitively, so «HTTPS://…», which the panel accepts, would find no browser and
+     * open the bot instead. No user info (the panel refuses it too), and no «\», which OkHttp and
+     * browsers read as «/» but Android's Uri doesn't.
+     */
+    private fun httpsUrl(raw: String): String? {
+        val url = raw.toHttpUrlOrNull() ?: return null
+        if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty() || '\\' in raw) return null
+        if (!raw.startsWith("https:", ignoreCase = true)) return null
+        return "https:" + raw.substring("https:".length)
     }
 
     private fun deeplink(value: String?): NewsAction? {
