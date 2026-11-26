@@ -887,6 +887,7 @@ private fun StatusBlock(state: AppState) {
             }
             ServerLine(state, flag = true)
             if (vpn is VpnState.Error) ErrorLine(vpn)
+            NothingThroughVpnLine(state)
             ConnectedDetails(state, top = 4.dp)
         }
     }
@@ -915,6 +916,7 @@ private fun HeroStatus(state: AppState) {
         }
         ServerLine(state, flag = false)
         if (vpn is VpnState.Error) ErrorLine(vpn)
+        NothingThroughVpnLine(state)
     }
 }
 
@@ -956,6 +958,16 @@ private fun ConnectStep(state: AppState) {
 @Composable
 private fun ErrorLine(error: VpnState.Error) {
     Text(error.message, fontSize = 13.sp, color = Red, textAlign = TextAlign.Center)
+}
+
+/** «Только выбранные» with nothing picked: «Подключено», yet nothing goes through the VPN. */
+@Composable
+private fun NothingThroughVpnLine(state: AppState) {
+    if (state.vpn !is VpnState.Connected || !state.appsOnly || state.pickedApps.isNotEmpty()) return
+    Text(
+        "Через VPN не идёт ни одна программа: в «Только выбранные» ничего не отмечено",
+        fontSize = 12.sp, color = Orange, textAlign = TextAlign.Center,
+    )
 }
 
 /** The selected server and its ping; no small flag where it's shown big already. */
