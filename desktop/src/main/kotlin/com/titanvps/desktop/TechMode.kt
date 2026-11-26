@@ -408,6 +408,24 @@ private fun bypassRows(state: AppState): List<Pair<String, String>> {
     )
 }
 
+/** «Новости»: where the feed is asked (its kind only, never the address) and how it last went. */
+private fun newsRows(state: AppState): List<Pair<String, String>> {
+    val n = state.newsInfo()
+    fun time(ms: Long, pattern: String) = SimpleDateFormat(pattern).format(Date(ms))
+    return listOf(
+        "Источник" to when {
+            n.source != null -> n.source.title
+            state.subscription == null -> "нет подписки"
+            else -> "нет: адрес подписки не наш"
+        },
+        "ETag" to (n.etag ?: "нет"),
+        "Постов" to "${n.count}, непрочитанных: ${n.unread}",
+        "Последний ответ" to (if (n.answeredAt > 0) time(n.answeredAt, "HH:mm:ss") + " · " else "") + (n.result ?: "с запуска не спрашивали"),
+        "Первая страница" to if (n.cachedAt > 0) "сохранена ${time(n.cachedAt, "dd.MM.yyyy HH:mm:ss")}" else "не сохранена",
+        "Уведомления" to if (state.newsNotify) "включены" else "выключены",
+    )
+}
+
 private fun accessRows(state: AppState, c: TechChecks): List<Pair<String, String>> {
     val vpn = state.localProxyPort > 0 || c.accessVpn.isNotEmpty()
     return TechMode.ACCESS.map { url ->
@@ -432,6 +450,7 @@ private fun buildReport(state: AppState, c: TechChecks, logName: String?, log: S
     section("Устройство", deviceRows(state))
     section("Сеть", networkRows(state, c))
     section("Обходы", bypassRows(state))
+    section("Новости", newsRows(state))
     section("Доступ", accessRows(state, c))
     if (c.accessVia.isNotEmpty()) append("Проверки доступа: ").append(c.accessVia).append("\n\n")
     section("Серверы (TCP)", serverRows(state, c))
@@ -560,6 +579,10 @@ fun TechModePage(state: AppState, onBack: () -> Unit) {
             TechCard("Обходы") {
                 Rows(bypassRows(state))
                 TextButton(onClick = { state.checkWhitelist() }, enabled = !state.whitelistChecking) { Text("Проверить белые списки") }
+            }
+            TechCard("Новости") {
+                Rows(newsRows(state))
+                TextButton(onClick = { state.refreshNews(byHand = true) }, enabled = !state.newsRefreshing) { Text("Обновить новости") }
             }
             TechCard("Доступ") {
                 Caption(
