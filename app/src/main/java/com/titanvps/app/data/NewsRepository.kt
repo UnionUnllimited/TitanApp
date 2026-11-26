@@ -122,7 +122,7 @@ class NewsRepository(context: Context, private val subscription: () -> Subscript
                 var seenAt = prefs.getLong(KEY_SEEN_AT, 0)
                 if (!prefs.contains(KEY_BASELINE)) {
                     // The first fetch: the last week is new; posts older than what is here now never notify.
-                    val baseline = News.baseline(now / 1000)
+                    val baseline = News.baseline(now / 1000, r.date?.let { it / 1000 })
                     seenAt = maxOf(seenAt, baseline)
                     edit.putLong(KEY_BASELINE, baseline).putLong(KEY_SEEN_AT, seenAt)
                         .putLong(KEY_NOTIFIED_AT, maxOf(prefs.getLong(KEY_NOTIFIED_AT, 0), page.items.maxOfOrNull { it.at } ?: 0))
@@ -250,7 +250,8 @@ class NewsRepository(context: Context, private val subscription: () -> Subscript
     // ---------------------------------------------------------------- http
 
     private sealed interface Result {
-        class Ok(val body: ByteArray, val etag: String?) : Result
+        /** [date]: the answer's Date, ms. */
+        class Ok(val body: ByteArray, val etag: String?, val date: Long?) : Result
         data object NotModified : Result
         data object Gone : Result
         class Failed(val reason: String, val code: Int = 0) : Result
@@ -285,7 +286,7 @@ class NewsRepository(context: Context, private val subscription: () -> Subscript
                     val source = r.body.source()
                     // More than the cap: dropped whole, without reading the rest.
                     if (source.request(News.MAX_BYTES + 1L)) Result.Failed("больше 512 КБ")
-                    else Result.Ok(source.readByteArray(), News.etag(r.header("ETag")))
+                    else Result.Ok(source.readByteArray(), News.etag(r.header("ETag")), r.headers.getDate("Date")?.time)
                 }
             }
         }

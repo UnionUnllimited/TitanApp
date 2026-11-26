@@ -4,6 +4,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.max
+import kotlin.math.min
 
 /** A post of Titan Control's news feed (docs/BACKEND-NEWS.md). */
 data class NewsItem(
@@ -187,8 +188,12 @@ object News {
 
     // ---------------------------------------------------------------- unread
 
-    /** seenAt on the first successful fetch: the last week counts as unread. */
-    fun baseline(nowSec: Long): Long = nowSec - NEW_INSTALL_SEC
+    /**
+     * seenAt on the first successful fetch: the last week counts as unread. [serverSec] (the
+     * answer's Date) caps a device clock that runs ahead: seenAt never goes back, so a baseline in
+     * the future would keep every post published before it from ever being new or notified.
+     */
+    fun baseline(nowSec: Long, serverSec: Long? = null): Long = min(nowSec, serverSec ?: nowSec) - NEW_INSTALL_SEC
 
     /** The first page's posts published after [seenAt]; an edit doesn't count. */
     fun unread(items: List<NewsItem>, seenAt: Long): List<NewsItem> = items.filter { it.at > seenAt }

@@ -24,6 +24,17 @@ class NewsUnreadTest {
     }
 
     @Test
+    fun aClockAheadOfTheServerDoesNotHideTheNextPosts() {
+        // A month ahead: the server's Date counts, so a post published tomorrow is new.
+        val seenAt = News.baseline(now + 30 * day, serverSec = now)
+        assertEquals(now - 7 * day, seenAt)
+        assertEquals(listOf("4"), News.unread(listOf(post("4", now + day)), seenAt).map { it.id })
+        // Not ahead, or no Date: the device's own clock.
+        assertEquals(now - 7 * day, News.baseline(now, serverSec = now + 60))
+        assertEquals(now - 7 * day, News.baseline(now, serverSec = null))
+    }
+
+    @Test
     fun openingMarksTheNewestAsSeen() {
         val items = listOf(post("2", now - 10), post("1", now - 100))
         val seen = News.seen(items, now - 7 * day)

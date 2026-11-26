@@ -209,7 +209,9 @@ the bot); `bot` the bot; `screen` Главная, Подписка or Профи
 the action of its name, never a key import.
 
 On the first successful fetch `notifiedAt` starts at the newest `at` then, so only posts published
-after it can raise a notification (the last week still shows as unread).
+after it can raise a notification (the last week still shows as unread). The baseline's "now" is
+the device clock, but never later than the answer's `Date`: a clock running ahead would otherwise
+put `seenAt` in the future, and it never goes back.
 
 Android's texts use its own words (VPN, сервер, подписка): the iPhone's word rule doesn't apply.
 
