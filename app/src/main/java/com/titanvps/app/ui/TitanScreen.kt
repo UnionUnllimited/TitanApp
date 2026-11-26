@@ -132,8 +132,11 @@ fun TitanScreen(viewModel: MainViewModel, onConnect: () -> Unit) {
     // (its notification) open over Профиль.
     LaunchedEffect(pendingTab) {
         if (pendingTab == AppNav.NEWS) {
-            tab = MainTab.PROFILE
-            overlay = Overlay.NEWS
+            // Signed out meanwhile: not over the next key's Главная.
+            if (sub != null) {
+                tab = MainTab.PROFILE
+                overlay = Overlay.NEWS
+            }
             AppNav.consume()
             return@LaunchedEffect
         }

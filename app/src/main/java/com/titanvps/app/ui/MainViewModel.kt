@@ -453,7 +453,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadMoreNews() {
         if (news.loadingMore.value) return
-        viewModelScope.launch { news.loadMore() }
+        viewModelScope.launch {
+            if (!news.loadMore()) Toasts.show("Не удалось загрузить новости. Попробуйте ещё раз", ToastKind.WARNING)
+        }
     }
 
     /** Новости on screen: asked at once; what is or comes in unread is seen and keeps its chip. */

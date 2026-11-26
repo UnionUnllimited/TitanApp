@@ -115,8 +115,9 @@ class NewsRepository(context: Context, private val subscription: () -> Subscript
                     fail("не лента новостей (${r.body.size} Б)")
                     return false
                 }
-                runCatching { cache.write(r.body) }.onFailure { Log.w("Titan", "news cache: $it") }
-                val edit = prefs.edit().putString(KEY_URL, url.toString()).putString(KEY_ETAG, r.etag)
+                val cached = runCatching { cache.write(r.body) }.onFailure { Log.w("Titan", "news cache: $it") }.isSuccess
+                // Not written: no ETag either, or an older file would pass for this page.
+                val edit = prefs.edit().putString(KEY_URL, url.toString()).putString(KEY_ETAG, r.etag.takeIf { cached })
                     .putLong(KEY_FETCHED_AT, now).remove(KEY_GONE_URL).remove(KEY_GONE_AT)
                 var seenAt = prefs.getLong(KEY_SEEN_AT, 0)
                 if (!prefs.contains(KEY_BASELINE)) {
@@ -150,27 +151,36 @@ class NewsRepository(context: Context, private val subscription: () -> Subscript
         }
     }
 
-    /** «Показать ещё»: the next older page, kept in memory only. */
-    suspend fun loadMore() = withContext(Dispatchers.IO) {
+    /** «Показать ещё»: the next older page, kept in memory only. false: it didn't come. */
+    suspend fun loadMore(): Boolean = withContext(Dispatchers.IO) {
         lock.withLock {
-            val cursor = _feed.value.next ?: return@withLock
-            val place = place() ?: return@withLock
+            val cursor = _feed.value.next ?: return@withLock true
+            val place = place() ?: return@withLock false
             _loadingMore.value = true
             try {
                 val url = place.url.newBuilder().setQueryParameter("before", cursor).build()
                 when (val r = fetch(url, null)) {
                     is Result.Ok -> {
-                        val page = News.parse(r.body) ?: return@withLock fail("не лента новостей")
+                        val page = News.parse(r.body)
+                        if (page == null) {
+                            fail("не лента новостей")
+                            return@withLock false
+                        }
                         // Unless the first page was replaced meanwhile.
                         _feed.update { if (it.next == cursor) it.plus(page) else it }
                         done("200, ещё постов: ${page.items.size}")
+                        true
                     }
                     is Result.Failed -> {
                         // A cursor the server refuses (400) is dropped: nothing more to show.
                         if (r.code == 400) _feed.update { if (it.next == cursor) it.copy(next = null) else it }
                         fail(r.reason)
+                        false
                     }
-                    else -> fail("нет страницы")
+                    else -> {
+                        fail("нет страницы")
+                        false
+                    }
                 }
             } finally {
                 _loadingMore.value = false
