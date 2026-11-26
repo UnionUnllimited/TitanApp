@@ -15,6 +15,11 @@ data class SubscriptionInfo(
     val updateIntervalHours: Int = DEFAULT_UPDATE_HOURS,
     /** `sniffing-enable`: true / false as the panel says; null: no word, sniffing on as always. */
     val sniffing: Boolean? = null,
+    /**
+     * `titan-config-url`: Titan Control's config address as the panel sends it (https only here;
+     * [TitanControl] checks its host before anything is asked there). Only «Новости» use it.
+     */
+    val configUrl: String? = null,
 ) {
     val usedBytes: Long get() = uploadBytes + downloadBytes
 

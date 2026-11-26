@@ -5,8 +5,8 @@ import java.util.Base64
 /**
  * Parses the de-facto subscription headers (Remnawave / Marzban / Happ style):
  * `profile-title`, `subscription-userinfo`, `support-url`, `profile-web-page-url`,
- * `announce`, `profile-update-interval`, `sniffing-enable`. Text values may be prefixed with
- * `base64:`. [header] looks names up regardless of case (OkHttp does).
+ * `announce`, `profile-update-interval`, `sniffing-enable`, and Titan Control's `titan-config-url`.
+ * Text values may be prefixed with `base64:`. [header] looks names up regardless of case (OkHttp does).
  */
 object SubscriptionHeaders {
 
@@ -24,6 +24,7 @@ object SubscriptionHeaders {
             updateIntervalHours = header("profile-update-interval")?.trim()?.toIntOrNull()
                 ?.coerceIn(1, 24 * 7) ?: SubscriptionInfo.DEFAULT_UPDATE_HOURS,
             sniffing = parseSwitch(header("sniffing-enable")),
+            configUrl = header("titan-config-url")?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) },
         )
     }
 

@@ -40,7 +40,8 @@ class SubscriptionStore(context: Context) {
             .put("announce", s.info.announce)
             .put("updateHours", s.info.updateIntervalHours)
             // No key when the panel said nothing.
-            .put("sniffing", s.info.sniffing))
+            .put("sniffing", s.info.sniffing)
+            .put("configUrl", s.info.configUrl))
         .put("servers", JSONArray().apply {
             s.servers.forEach {
                 put(JSONObject().put("id", it.id).put("name", it.name).put("json", it.xrayJson).put("tag", it.proxyTag))
@@ -64,6 +65,7 @@ class SubscriptionStore(context: Context) {
                 announce = i.optStringOrNull("announce"),
                 updateIntervalHours = i.optInt("updateHours", SubscriptionInfo.DEFAULT_UPDATE_HOURS),
                 sniffing = i.opt("sniffing") as? Boolean,
+                configUrl = i.optStringOrNull("configUrl"),
             ),
             servers = (0 until arr.length()).map {
                 val s = arr.getJSONObject(it)

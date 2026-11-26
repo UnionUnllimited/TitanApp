@@ -24,6 +24,19 @@ class SubscriptionHeadersTest {
         assertEquals("https://t.me/support", info.supportUrl)
         assertEquals(6, info.updateIntervalHours)
         assertEquals("Привет", info.announce)
+        assertNull(info.configUrl)
+    }
+
+    @Test
+    fun readsTitanConfigUrl() {
+        fun configUrl(value: String?) = SubscriptionHeaders.parse { if (it == "titan-config-url") value else null }.configUrl
+        assertEquals("https://sub.example.com/titan/v1/config", configUrl("https://sub.example.com/titan/v1/config"))
+        assertEquals("https://sub.example.com/titan/v1/config", configUrl("  https://sub.example.com/titan/v1/config "))
+        assertEquals("HTTPS://sub.example.com/titan/v1/config", configUrl("HTTPS://sub.example.com/titan/v1/config"))
+        // Only https; the host is checked where it is used (TitanControl).
+        for (bad in listOf(null, "", " ", "http://sub.example.com/titan/v1/config", "javascript:alert(1)", "/titan/v1/config")) {
+            assertNull(bad, configUrl(bad))
+        }
     }
 
     @Test
