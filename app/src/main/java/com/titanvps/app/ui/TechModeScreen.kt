@@ -56,10 +56,13 @@ import com.titanvps.app.BuildConfig
 import com.titanvps.app.TitanApp
 import com.titanvps.app.core.Plugins
 import com.titanvps.app.core.XrayConfigs
+import com.titanvps.app.data.Fmt
 import com.titanvps.app.data.NetworkMonitor
+import com.titanvps.app.data.NewsRepository
 import com.titanvps.app.data.Server
 import com.titanvps.app.data.ServerGroups
 import com.titanvps.app.data.Subscription
+import com.titanvps.app.data.TitanControl
 import com.titanvps.app.data.UserAgent
 import com.titanvps.app.ui.kit.DialogButton
 import com.titanvps.app.ui.kit.PrimaryButton
@@ -110,6 +113,7 @@ internal fun TechModeScreen(
     val autoBypass by viewModel.autoBypass.collectAsState()
     val onMobile by viewModel.onMobile.collectAsState()
     val account by viewModel.account.collectAsState()
+    val news by viewModel.newsFeed.collectAsState()
     val selected = sub.servers.firstOrNull { it.id == selectedId } ?: sub.servers.firstOrNull()
 
     var network by remember { mutableStateOf(networkRows(context)) }
@@ -191,6 +195,7 @@ internal fun TechModeScreen(
         },
         "Возврат с обхода" to (returnTo?.let { "на «${it.name.trim()}», когда ограничения снимут" } ?: "нет"),
     )
+    val newsRows = newsRows(viewModel.newsDiagnostics(), sub, news.unread)
     val accessRows = TechChecks.ACCESS_URLS.map { it.removePrefix("https://") to (access[it] ?: "—") }
     val serverRows = endpoints.map { "${it.label} (${it.protocol}, ${it.host}:${it.port})" to (tcp[it.key] ?: "—") }
 
@@ -203,6 +208,7 @@ internal fun TechModeScreen(
         section("Устройство", deviceRows(vpnState, sub, selected, account))
         section("Сеть", netRows)
         section("Обходы", bypassRows)
+        section("Новости", newsRows)
         section("Доступ (напрямую, мимо VPN)", accessRows)
         section("Серверы (TCP)", serverRows)
         append("== Журнал ==\n").append(logs)
@@ -234,6 +240,7 @@ internal fun TechModeScreen(
                 SectionCard(title = "Устройство") { Rows(devRows) }
                 SectionCard(title = "Сеть") { Rows(netRows) }
                 SectionCard(title = "Обходы") { Rows(bypassRows) }
+                SectionCard(title = "Новости") { Rows(newsRows) }
                 SectionCard(title = "Доступ") {
                     Caption("HTTPS-запрос (HEAD, 6 с): код ответа и время. Идёт напрямую, мимо VPN Titan.")
                     Rows(accessRows)
@@ -328,6 +335,21 @@ private fun deviceRows(
         "Время" to SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date()),
     )
 }
+
+/** Where «Новости» come from (the kind of address only), the cached page and the last answer. */
+private fun newsRows(d: NewsRepository.Diagnostics, sub: Subscription, unread: Int): List<Pair<String, String>> = listOf(
+    "Адрес" to when (d.source) {
+        TitanControl.Source.HEADER -> "из titan-config-url"
+        TitanControl.Source.SUBSCRIPTION ->
+            if (sub.info.configUrl != null) "хост подписки (titan-config-url не на хосте подписки)"
+            else "хост подписки (нет titan-config-url)"
+        null -> "нет"
+    },
+    "ETag" to (d.etag ?: "—"),
+    "Постов на первой странице" to "${d.count}, непрочитанных $unread",
+    "Обновлено" to (if (d.fetchedAt > 0) Fmt.ago(d.fetchedAt) else "ни разу"),
+    "Последний ответ" to (d.result ?: "—"),
+)
 
 /** Physical network (our process isn't in our VPN, so activeNetwork is the real one). */
 private fun networkRows(context: Context): List<Pair<String, String>> {
