@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.HeadsetMic
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PanTool
 import androidx.compose.material.icons.filled.Refresh
@@ -55,8 +56,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,6 +71,7 @@ import com.titanvps.app.R
 import com.titanvps.app.data.AccountApi
 import com.titanvps.app.data.Flags
 import com.titanvps.app.data.Fmt
+import com.titanvps.app.data.News
 import com.titanvps.app.data.Subscription
 import com.titanvps.app.data.ThemeMode
 import com.titanvps.app.ui.kit.DialogButton
@@ -95,6 +100,7 @@ internal fun ProfileScreen(
     onOpenHome: () -> Unit,
     onOpenTech: () -> Unit,
     onOpenSubscription: () -> Unit,
+    onOpenNews: () -> Unit,
 ) {
     val context = LocalContext.current
     val palette = Titan.palette
@@ -107,6 +113,7 @@ internal fun ProfileScreen(
     val account by viewModel.account.collectAsState()
     val busy by viewModel.busy.collectAsState()
     val techMode by viewModel.techMode.collectAsState()
+    val news by viewModel.newsFeed.collectAsState()
     var confirmReset by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
@@ -215,6 +222,19 @@ internal fun ProfileScreen(
             SectionTitle("Приложение")
             TitanCard {
                 SettingsRow(
+                    "Новости",
+                    Icons.Filled.Newspaper,
+                    palette.cyan,
+                    onClick = {
+                        haptics.selection()
+                        onOpenNews()
+                    },
+                    subtitle = news.items.maxByOrNull { it.at }?.title ?: "Пока новостей нет",
+                    subtitleMaxLines = 1,
+                    trailing = News.badge(news.unread)?.let { badge -> { UnreadPill(badge, News.unreadLabel(news.unread)) } },
+                )
+                RowDivider()
+                SettingsRow(
                     "Поддержка",
                     Icons.Filled.HeadsetMic,
                     palette.primary,
@@ -257,7 +277,7 @@ internal fun ProfileScreen(
                     palette.orange,
                     checked = notifications,
                     onCheckedChange = { viewModel.setNotifications(it) },
-                    subtitle = "Белые списки, Wi‑Fi и новые версии",
+                    subtitle = "Белые списки, Wi‑Fi, новые версии и новости",
                 )
                 QuickTileRow()
                 RowDivider()
@@ -366,6 +386,22 @@ internal fun ProfileScreen(
             dismissButton = { DialogButton("Отмена", { confirmLogout = false }) },
         )
     }
+}
+
+/** How many news posts are unread, «9+» from ten on; TalkBack reads «3 новых». */
+@Composable
+private fun UnreadPill(text: String, label: String) {
+    Text(
+        text,
+        Modifier
+            .background(Titan.palette.red, RoundedCornerShape(50))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+            .semantics { contentDescription = label },
+        color = Color.White,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        style = TextStyle(fontFeatureSettings = "tnum"),
+    )
 }
 
 /** Who this is: the subscription's state and devices; a tap opens Подписка. */

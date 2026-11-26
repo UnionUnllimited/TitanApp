@@ -38,6 +38,8 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -59,6 +61,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -69,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.titanvps.app.BuildConfig
+import com.titanvps.app.data.NewsAction
 import com.titanvps.app.ui.kit.AppNav
 import com.titanvps.app.ui.kit.AuroraBackground
 import com.titanvps.app.ui.kit.GlowingLogo
@@ -95,6 +99,7 @@ fun TitanScreen(viewModel: MainViewModel, onConnect: () -> Unit) {
     val busy by viewModel.busy.collectAsState()
     val message by viewModel.message.collectAsState()
     val pendingTab by AppNav.pendingTab.collectAsState()
+    val news by viewModel.newsFeed.collectAsState()
 
     val context = LocalContext.current
     // Links prepared by the view model (Личный кабинет).
@@ -123,8 +128,15 @@ fun TitanScreen(viewModel: MainViewModel, onConnect: () -> Unit) {
         }
     }
 
-    // A tab asked for from outside (a reminder's notification): over anything open.
+    // A tab asked for from outside (a reminder's notification): over anything open. Новости
+    // (its notification) open over Профиль.
     LaunchedEffect(pendingTab) {
+        if (pendingTab == AppNav.NEWS) {
+            tab = MainTab.PROFILE
+            overlay = Overlay.NEWS
+            AppNav.consume()
+            return@LaunchedEffect
+        }
         val target = when (pendingTab) {
             AppNav.HOME -> MainTab.HOME
             AppNav.SUBSCRIPTION -> MainTab.SUBSCRIPTION
@@ -187,6 +199,8 @@ fun TitanScreen(viewModel: MainViewModel, onConnect: () -> Unit) {
                 if (pager != null) {
                     BottomBar(
                         tab = shown,
+                        // Unread news: a dot on Профиль, where Новости are.
+                        dot = MainTab.PROFILE.takeIf { news.unread > 0 },
                         onSelect = open,
                         onReselect = { t ->
                             if (!pager.isScrollInProgress) {
@@ -216,6 +230,19 @@ fun TitanScreen(viewModel: MainViewModel, onConnect: () -> Unit) {
                         onOpenLogs = { logsFromTech = true; overlay = Overlay.DIAGNOSTICS },
                     ) { overlay = null }
                     overlay == Overlay.DEVICES -> DevicesScreen(viewModel) { overlay = null }
+                    overlay == Overlay.NEWS -> NewsScreen(
+                        viewModel, sub,
+                        onOpenTab = { t ->
+                            overlay = null
+                            open(
+                                when (t) {
+                                    NewsAction.Tab.HOME -> MainTab.HOME
+                                    NewsAction.Tab.SUBSCRIPTION -> MainTab.SUBSCRIPTION
+                                    NewsAction.Tab.PROFILE -> MainTab.PROFILE
+                                },
+                            )
+                        },
+                    ) { overlay = null }
                     pager != null -> HorizontalPager(
                         state = pager,
                         modifier = Modifier.fillMaxSize().tabSwipe(pager) { haptics.selection() },
@@ -236,6 +263,7 @@ fun TitanScreen(viewModel: MainViewModel, onConnect: () -> Unit) {
                                 onOpenHome = { open(MainTab.HOME) },
                                 onOpenTech = { openOverlay(MainTab.PROFILE, Overlay.TECH) },
                                 onOpenSubscription = { open(MainTab.SUBSCRIPTION) },
+                                onOpenNews = { openOverlay(MainTab.PROFILE, Overlay.NEWS) },
                             )
                         }
                     }
@@ -260,7 +288,7 @@ private enum class MainTab(val title: String, val icon: ImageVector) {
     PROFILE("Профиль", Icons.Filled.Person),
 }
 
-private enum class Overlay { APPS, DIAGNOSTICS, DEVICES, TECH }
+private enum class Overlay { APPS, DIAGNOSTICS, DEVICES, TECH, NEWS }
 
 /**
  * The user's own Вкл / Выкл felt when it's done: success once connected, a light tap once off,
@@ -337,10 +365,10 @@ private fun SplashScreen() {
 /**
  * Главная / Подписка / Профиль: a thin bar on the surface with a one-pixel hairline on top,
  * down to the screen's edge; the picked tab in the brand blue (iOS TitanTabBar). The picked one
- * tapped again: [onReselect] (its list to the top).
+ * tapped again: [onReselect] (its list to the top). [dot]: a tab with something unread (Новости).
  */
 @Composable
-private fun BottomBar(tab: MainTab, onSelect: (MainTab) -> Unit, onReselect: (MainTab) -> Unit) {
+private fun BottomBar(tab: MainTab, dot: MainTab?, onSelect: (MainTab) -> Unit, onReselect: (MainTab) -> Unit) {
     val palette = Titan.palette
     val haptics = rememberHaptics()
     // Of gesture navigation's inset (the handle, 24 dp) 18 under the items (48 dp tall, a touch
@@ -389,7 +417,18 @@ private fun BottomBar(tab: MainTab, onSelect: (MainTab) -> Unit, onReselect: (Ma
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(t.icon, null, Modifier.size(22.dp), tint = color)
+                    BadgedBox(
+                        badge = {
+                            if (t == dot) {
+                                Badge(
+                                    Modifier.semantics { contentDescription = "есть непрочитанные новости" },
+                                    containerColor = palette.red,
+                                )
+                            }
+                        },
+                    ) {
+                        Icon(t.icon, null, Modifier.size(22.dp), tint = color)
+                    }
                     Spacer(Modifier.height(2.dp))
                     Text(t.title, fontSize = 10.sp, color = color, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }

@@ -1,6 +1,9 @@
 package com.titanvps.app.data
 
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.math.floor
@@ -75,6 +78,19 @@ object Fmt {
 
     /** "13 июля в 00:30". */
     fun dayTime(atMillis: Long): String = SimpleDateFormat("d MMMM 'в' HH:mm", RU).format(Date(atMillis))
+
+    /** A post's date: "Сегодня, 14:05", "Вчера, 09:30", "3 ноября", "3 ноября 2025" (another year). */
+    fun postDate(atSec: Long, nowMillis: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): String {
+        val at = Instant.ofEpochSecond(atSec).atZone(zone)
+        val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val day = at.toLocalDate()
+        return when {
+            day == today -> "Сегодня, " + at.format(DateTimeFormatter.ofPattern("HH:mm", RU))
+            day == today.minusDays(1) -> "Вчера, " + at.format(DateTimeFormatter.ofPattern("HH:mm", RU))
+            day.year == today.year -> at.format(DateTimeFormatter.ofPattern("d MMMM", RU))
+            else -> at.format(DateTimeFormatter.ofPattern("d MMMM yyyy", RU))
+        }
+    }
 
     /** Russian plural: 1 минуту, 2 минуты, 5 минут, 11 минут, 21 минуту. */
     private fun plural(n: Long, one: String, few: String, many: String): String {

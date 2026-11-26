@@ -12,6 +12,8 @@ object AppNav {
     const val HOME = "home"
     const val SUBSCRIPTION = "subscription"
     const val PROFILE = "profile"
+    /** Новости, over Профиль (a news notification). */
+    const val NEWS = "news"
 
     private val pending = MutableStateFlow<String?>(null)
 

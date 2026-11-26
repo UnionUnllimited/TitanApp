@@ -449,9 +449,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Pull to refresh: also within the 6 hours after a server without news (404). */
-    fun refreshNewsByHand() {
-        viewModelScope.launch { news.refresh(byHand = true) }
-    }
+    fun refreshNewsByHand(): Job = viewModelScope.launch { news.refresh(byHand = true) }
 
     fun loadMoreNews() {
         if (news.loadingMore.value) return

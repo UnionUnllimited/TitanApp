@@ -79,4 +79,17 @@ class FmtTest {
         assertEquals("Германия", Fmt.countryName("DE"))
         assertEquals("Англия", Fmt.countryName("gb-eng"))
     }
+
+    @Test
+    fun postDates() {
+        val utc = java.time.ZoneId.of("UTC")
+        // 2026-11-26 12:00 UTC.
+        val now = 1_795_694_400_000L
+        assertEquals("Сегодня, 09:05", Fmt.postDate(1_795_683_900, now, utc))
+        assertEquals("Вчера, 23:59", Fmt.postDate(1_795_651_140, now, utc))
+        assertEquals("3 ноября", Fmt.postDate(1_793_707_200, now, utc))
+        assertEquals("31 декабря 2025", Fmt.postDate(1_767_182_400, now, utc))
+        // The day is the device's: the same moment is "today" further east.
+        assertEquals("Сегодня, 02:59", Fmt.postDate(1_795_651_140, now, java.time.ZoneId.of("Europe/Moscow")))
+    }
 }

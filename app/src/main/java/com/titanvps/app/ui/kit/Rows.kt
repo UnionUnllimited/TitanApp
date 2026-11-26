@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -126,6 +127,8 @@ fun SettingsRow(
     subtitle: String? = null,
     titleColor: Color = Color.Unspecified,
     showChevron: Boolean = onClick != null,
+    /** A subtitle that comes from outside (a post's title) is cut with «…» after this many lines. */
+    subtitleMaxLines: Int = Int.MAX_VALUE,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -142,6 +145,7 @@ fun SettingsRow(
         iconColor = iconColor,
         subtitle = subtitle,
         titleColor = titleColor,
+        subtitleMaxLines = subtitleMaxLines,
     ) {
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
@@ -217,6 +221,7 @@ private fun SettingsRowLayout(
     iconColor: Color,
     subtitle: String?,
     titleColor: Color,
+    subtitleMaxLines: Int = Int.MAX_VALUE,
     trailing: @Composable RowScope.() -> Unit,
 ) {
     Row(
@@ -230,7 +235,15 @@ private fun SettingsRowLayout(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, color = titleColor, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-            if (subtitle != null) Text(subtitle, color = Titan.palette.textSecondary, fontSize = 12.sp)
+            if (subtitle != null) {
+                Text(
+                    subtitle,
+                    color = Titan.palette.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = subtitleMaxLines,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         trailing()
     }
