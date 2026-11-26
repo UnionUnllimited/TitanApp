@@ -176,6 +176,34 @@ class SubscriptionTest {
         assertEquals(168, parse("1000"))
     }
 
+    @Test
+    fun titanConfigUrlHeader() {
+        fun parse(value: String?) = SubscriptionHeaders.parse { if (it == "titan-config-url") value else null }.configUrl
+        assertEquals("https://sub.example.com/titan/v1/config", parse("https://sub.example.com/titan/v1/config"))
+        assertEquals("https://sub.example.com/titan/v1/config", parse("  https://sub.example.com/titan/v1/config "))
+        assertEquals("HTTPS://sub.example.com/titan/v1/config", parse("HTTPS://sub.example.com/titan/v1/config"))
+        // Only https; the host is checked where it is used (TitanControl).
+        for (bad in listOf(null, "", " ", "http://sub.example.com/titan/v1/config", "javascript:alert(1)", "/titan/v1/config",
+            "https://sub.example.com/" + "a".repeat(2048))) {
+            assertNull(bad, parse(bad))
+        }
+    }
+
+    @Test
+    fun titanConfigUrlIsSavedWithTheSubscription() {
+        val info = SubscriptionInfo(configUrl = "https://sub.example.com/titan/v1/config")
+        val state = Repository.State(Subscription("https://sub.example.com/AbCd", info, listOf(server), 1L), null, "system")
+        assertEquals(info.configUrl, StateJson.decode(StateJson.encode(state))!!.subscription!!.info.configUrl)
+        // None: no key, and none when read back.
+        val none = StateJson.encode(state.copy(subscription = state.subscription!!.copy(info = SubscriptionInfo())))
+        assertFalse("configUrl" in none)
+        assertNull(StateJson.decode(none)!!.subscription!!.info.configUrl)
+        // A state.json from before the header was read.
+        val old = """{"theme":"system","subscription":{"url":"https://sub.example.com/AbCd","fetchedAt":1,""" +
+            """"info":{"upload":0,"download":0,"total":0,"expire":0},"servers":[]}}"""
+        assertNull(StateJson.decode(old)!!.subscription!!.info.configUrl)
+    }
+
     // ------------------------------------------------------------ the core's config
 
     private val server: Server = XrayConfigs.serversFromXrayJson(

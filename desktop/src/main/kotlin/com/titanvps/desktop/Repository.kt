@@ -110,6 +110,7 @@ internal object StateJson {
                     announce = i.optString("announce").ifEmpty { null },
                     updateIntervalHours = i.optInt("updateHours", SubscriptionInfo.DEFAULT_UPDATE_HOURS),
                     sniffing = if (i.has("sniffing")) i.optBoolean("sniffing") else null,
+                    configUrl = i.optString("configUrl").ifEmpty { null },
                 ),
                 servers = (0 until arr.length()).map { arr.getJSONObject(it) }
                     .map { Server(it.getString("id"), it.getString("name"), it.getString("json"), it.getString("tag")) }
@@ -144,7 +145,8 @@ internal object StateJson {
                     .put("total", s.info.totalBytes).put("expire", s.info.expireAt)
                     .put("supportUrl", s.info.supportUrl ?: "").put("webPageUrl", s.info.webPageUrl ?: "")
                     .put("announce", s.info.announce ?: "").put("updateHours", s.info.updateIntervalHours)
-                    .apply { s.info.sniffing?.let { put("sniffing", it) } })
+                    .apply { s.info.sniffing?.let { put("sniffing", it) } }
+                    .apply { s.info.configUrl?.let { put("configUrl", it) } })
                 .put("servers", JSONArray().apply {
                     s.servers.forEach { put(JSONObject().put("id", it.id).put("name", it.name).put("json", it.xrayJson).put("tag", it.proxyTag)) }
                 }))

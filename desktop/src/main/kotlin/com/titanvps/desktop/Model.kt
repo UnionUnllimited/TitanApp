@@ -28,6 +28,11 @@ data class SubscriptionInfo(
     val updateIntervalHours: Int = DEFAULT_UPDATE_HOURS,
     /** `sniffing-enable`: false turns the core's sniffing off; null (no header) or true: on, as always. */
     val sniffing: Boolean? = null,
+    /**
+     * `titan-config-url`: where Titan Control (the panel behind the subscription hosts) answers;
+     * only its «Новости» are read so far. https only; the host is checked where it is used (TitanControl).
+     */
+    val configUrl: String? = null,
 ) {
     val usedBytes: Long get() = uploadBytes + downloadBytes
     val remainingBytes: Long get() = (totalBytes - usedBytes).coerceAtLeast(0)
@@ -58,8 +63,11 @@ object SubscriptionHeaders {
             updateIntervalHours = header("profile-update-interval")?.trim()?.toIntOrNull()
                 ?.coerceIn(1, 24 * 7) ?: SubscriptionInfo.DEFAULT_UPDATE_HOURS,
             sniffing = parseSwitch(header("sniffing-enable")),
+            configUrl = header("titan-config-url")?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) && it.length <= MAX_URL },
         )
     }
+
+    private const val MAX_URL = 2048
 
     /** `1` / `true` / `on` and `0` / `false` / `off` (any case); anything else or none: null. Android's. */
     fun parseSwitch(value: String?): Boolean? = when (value?.trim()?.lowercase()) {
