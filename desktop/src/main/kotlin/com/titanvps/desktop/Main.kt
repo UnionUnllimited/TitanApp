@@ -104,7 +104,9 @@ fun main(args: Array<String>) {
         val tray = remember { TitanTray(state, showWindow = { show() }, quit = quit) }
         DisposableEffect(Unit) {
             tray.install()
-            state.notifier = tray::notify
+            state.notifier = { title, text -> tray.notify(title, text) }
+            // A news balloon's click opens the window on Новости.
+            state.newsNotifier = { title, text -> tray.notify(title, text) { show(); state.requestNews() } }
             onDispose { tray.dispose() }
         }
         // In the tray or minimized: a new post comes as a balloon, and nothing is marked read.

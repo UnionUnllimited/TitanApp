@@ -1928,6 +1928,12 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
                 uri.openUri(state.subscription?.info?.supportUrl ?: Config.TELEGRAM_URL)
             }) { Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(16.dp), tint = c.tertiary) }
             RowDivider()
+            ToggleRow(
+                Icons.Default.Newspaper, Brand, "Уведомлять о новостях",
+                "Сообщение у значка в трее, когда выходит новость, а окно свёрнуто или скрыто",
+                state.newsNotify, state::changeNewsNotify,
+            )
+            RowDivider()
             SettingsRow(
                 Icons.Default.Refresh, c.green, "Обновить подписку", state.subscription?.let { "Обновлено " + Fmt.ago(it.fetchedAt) },
                 onClick = { if (!state.busy) state.refresh() },

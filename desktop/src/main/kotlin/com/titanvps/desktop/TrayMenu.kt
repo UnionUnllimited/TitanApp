@@ -83,6 +83,10 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
     /** Closes a menu that never got the focus (then no focus loss closes it) once the mouse leaves it. */
     private var watch: javax.swing.Timer? = null
     private var outsideSince = 0L
+    /** What a click on the last balloon does (a news one opens Новости); null: nothing. */
+    @Volatile private var balloonClick: (() -> Unit)? = null
+    /** The last click on the icon itself: its double click is an action event too, not a balloon's click. */
+    @Volatile private var iconClickAt = 0L
 
     private enum class Sub { SERVERS, MODE }
 
@@ -91,14 +95,28 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
         val tray = SystemTray.getSystemTray()
         val ti = TrayIcon(trayImage(tray.trayIconSize.width), "Titan VPS")
         ti.addMouseListener(object : MouseAdapter() {
+            override fun mousePressed(e: MouseEvent) {
+                iconClickAt = System.currentTimeMillis()
+            }
+
             override fun mouseReleased(e: MouseEvent) {
+                iconClickAt = System.currentTimeMillis()
                 if (e.isPopupTrigger || SwingUtilities.isRightMouseButton(e)) openMenu()
             }
 
             override fun mouseClicked(e: MouseEvent) {
+                iconClickAt = System.currentTimeMillis()
                 if (SwingUtilities.isLeftMouseButton(e)) { closeMenu(); showWindow() }
             }
         })
+        // Windows sends a click on the balloon as the icon's action (as it does a double click
+        // on the icon, which the mouse events above have just seen).
+        ti.addActionListener {
+            if (System.currentTimeMillis() - iconClickAt < ICON_CLICK_MS) return@addActionListener
+            val click = balloonClick ?: return@addActionListener
+            balloonClick = null
+            click()
+        }
         runCatching { tray.add(ti) }.onSuccess { icon = ti }
     }
 
@@ -110,8 +128,11 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
         icon = null
     }
 
-    fun notify(title: String, text: String) {
-        icon?.displayMessage(title, text, TrayIcon.MessageType.INFO)
+    /** A balloon by the icon; [onClick]: what its click does (it replaces the last one's). */
+    fun notify(title: String, text: String, onClick: (() -> Unit)? = null) {
+        val ti = icon ?: return
+        balloonClick = onClick
+        ti.displayMessage(title, text, TrayIcon.MessageType.INFO)
     }
 
     fun tooltip(text: String) {
@@ -237,8 +258,9 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
 
     private val hasSubscription get() = state.subscription != null
 
+    /** Every row of [MenuContent]: «Новости» only with a subscription, as the connection's rows. */
     private fun menuHeight(): Int =
-        PADDING * 2 + HEADER + SEPARATOR + ROW * (if (hasSubscription) 4 else 1) + SEPARATOR + ROW * 2
+        PADDING * 2 + HEADER + SEPARATOR + ROW * (if (hasSubscription) 4 else 1) + SEPARATOR + ROW * (if (hasSubscription) 3 else 2)
 
     private fun subHeight(which: Sub): Int = PADDING * 2 + when (which) {
         Sub.MODE -> ROW * 2
@@ -288,6 +310,14 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
                 showWindow()
             }
             Separator()
+            if (hasSubscription) {
+                val unread = News.badge(state.news.unread)
+                Item(if (unread != null) "Новости · $unread" else "Новости", onHover = ::closeSubLater) {
+                    closeMenu()
+                    showWindow()
+                    state.requestNews()
+                }
+            }
             Item("Показать окно", onHover = ::closeSubLater) { closeMenu(); showWindow() }
             Item("Выйти", onHover = ::closeSubLater) { closeMenu(); quit() }
         }
@@ -431,6 +461,8 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
         const val SEPARATOR = 9
         const val LABEL = 28
         const val MAX_SUB = 460
+        /** An action event this soon after a click on the icon is its double click. */
+        const val ICON_CLICK_MS = 700L
 
         /** The logo at every size the tray may need (the display's scale picks one). */
         fun trayImage(size: Int): Image {
