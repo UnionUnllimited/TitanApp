@@ -89,6 +89,13 @@ object AppRules {
     fun isGeneric(name: String): Boolean = name.lowercase() in GENERIC
 
     /**
+     * What a program's switch picks: its name, as before (every copy and version of it), or
+     * when other programs have that name too ([isGeneric]) and its file is known, that file.
+     */
+    fun forProgram(name: String, path: String?): AppRule =
+        path?.takeIf { isGeneric(name) }?.let(::exe) ?: AppRule.Name(name)
+
+    /**
      * Why [rule] can't be picked; null when it can. [appDirs]: Titan VPS's own folders (the
      * app's, the cores').
      */
@@ -165,6 +172,83 @@ data class AppSplit(val apps: List<String>, val only: Boolean) {
                 .mapNotNull(AppRules::parse).filterNot(AppRules::isOurs)
                 .map { it.entry }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
             return AppSplit(apps, only)
+        }
+    }
+}
+
+/**
+ * A row of the page: a picked entry ([entry]), or a program no picked rule takes yet. [name]:
+ * the exe's name ("" for a folder), [path] the exe's path when known, [folder] the folder
+ * «Вся папка» picks, [icon] the file or folder whose icon the row shows.
+ */
+data class AppRow(
+    val section: Section,
+    val title: String,
+    val detail: String?,
+    val name: String,
+    val path: String?,
+    val folder: String?,
+    val icon: String?,
+    val entry: String? = null,
+) {
+    enum class Section { PICKED, RUNNING, INSTALLED }
+
+    /** Picked by a name other programs have too: «лучше выбрать папку». */
+    val generic: Boolean get() = name.isNotEmpty() && AppRules.isGeneric(name)
+}
+
+object AppRows {
+    /**
+     * «Выбранные» (every picked entry, by title), then «Запущенные» and «Установленные» that no
+     * picked rule takes; installed ones that are running are shown once, as running. [query]:
+     * a part of the title, name or path, letter case aside.
+     */
+    fun build(
+        picked: Collection<String>, running: List<RunningApps.App>, installed: List<InstalledApps.App>, query: String = "",
+    ): List<AppRow> {
+        val rules = picked.map { it to AppRules.parse(it) }
+        fun taken(name: String, path: String?) = rules.any { (_, r) -> r != null && AppRules.covers(r, name, path) }
+        fun installedAt(path: String?) = path?.let { p -> installed.firstOrNull { it.exe.equals(p, ignoreCase = true) } }
+        /** The install folder the program at [path] is in, else its own. */
+        fun folderOf(path: String?): String? = path?.let { p ->
+            installed.mapNotNull { it.folder }.filter { p.startsWith(it, ignoreCase = true) }.maxByOrNull { it.length }
+                ?: AppRules.folder(AppRules.normalize(p).substringBeforeLast('\\'))?.entry
+        }
+
+        val pickedRows = rules.map { (entry, rule) ->
+            when (rule) {
+                is AppRule.Name -> {
+                    val path = running.firstOrNull { it.exe.equals(rule.entry, true) }?.path
+                        ?: installed.firstOrNull { a -> a.exe?.let { AppRules.fileName(it).equals(rule.entry, true) } == true }?.exe
+                    AppRow(AppRow.Section.PICKED, installedAt(path)?.name ?: rule.entry, "По имени файла: ${rule.entry}",
+                        rule.entry, path, folderOf(path), path, entry)
+                }
+                is AppRule.Exe -> AppRow(AppRow.Section.PICKED, installedAt(rule.entry)?.name ?: AppRules.fileName(rule.entry), rule.entry,
+                    AppRules.fileName(rule.entry), rule.entry, folderOf(rule.entry), rule.entry, entry)
+                is AppRule.Folder -> {
+                    val app = installed.firstOrNull { it.folder.equals(rule.entry, ignoreCase = true) }
+                    AppRow(AppRow.Section.PICKED, app?.name ?: AppRules.fileName(rule.entry).ifEmpty { rule.entry }, "Вся папка: ${rule.entry}",
+                        "", null, null, app?.exe ?: rule.entry, entry)
+                }
+                null -> AppRow(AppRow.Section.PICKED, entry, "Не программа и не папка — снимите отметку", "", null, null, null, entry)
+            }
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+
+        val runningRows = running.filterNot { taken(it.exe, it.path) }.map { a ->
+            AppRow(AppRow.Section.RUNNING, installedAt(a.path)?.name ?: a.exe, a.path, a.exe, a.path, folderOf(a.path), a.path)
+        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+
+        val installedRows = installed.filterNot { a ->
+            val exe = a.exe
+            if (exe != null) taken(AppRules.fileName(exe), exe) || running.any { it.path.equals(exe, ignoreCase = true) }
+            else rules.any { (_, r) -> r is AppRule.Folder && a.folder?.startsWith(r.entry, ignoreCase = true) == true }
+        }.map { a ->
+            AppRow(AppRow.Section.INSTALLED, a.name, a.exe ?: a.folder, a.exe?.let(AppRules::fileName).orEmpty(), a.exe, a.folder, a.exe ?: a.folder)
+        }
+
+        val q = query.trim().lowercase()
+        return (pickedRows + runningRows + installedRows).filter { r ->
+            q.isEmpty() || listOfNotNull(r.title, r.detail, r.name).any { q in it.lowercase() }
         }
     }
 }

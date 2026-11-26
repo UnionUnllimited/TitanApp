@@ -427,6 +427,26 @@ class AppState {
         scope.launch(Dispatchers.IO) { persist() }
     }
 
+    /** Titan VPS's own folders (the app's, the cores'): a folder with them in it can't be picked. */
+    private val ownDirs: List<String> by lazy {
+        listOfNotNull(
+            ProcessHandle.current().info().command().orElse(null)
+                ?.takeIf { it.endsWith("Titan VPS.exe", ignoreCase = true) }?.let { java.io.File(it).parentFile },
+            AppPaths.coreDir,
+        ).map { AppRules.canonical(it) }
+    }
+
+    /**
+     * Picks [rule] («Добавить программу», «Добавить папку», «Вся папка»); one that can't be
+     * picked says why instead. [instead]: the entry it replaces (a name → its folder).
+     */
+    fun pickApp(rule: AppRule, instead: String? = null): Boolean {
+        AppRules.refusal(rule, ownDirs)?.let { showToast(it, Toast.Kind.WARNING); return false }
+        instead?.let { setAppPicked(it, false) }
+        setAppPicked(rule.entry, true)
+        return true
+    }
+
     fun changeAppsMode(value: String) {
         appsMode = value
         scope.launch(Dispatchers.IO) { persist() }

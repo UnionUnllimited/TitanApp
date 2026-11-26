@@ -123,6 +123,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -1446,7 +1447,7 @@ private fun PingButton(state: AppState, modifier: Modifier, onClick: () -> Unit)
 }
 
 @Composable
-private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier) {
+private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier, placeholder: String = "Поиск сервера…") {
     val c = Palette.colors
     Row(
         modifier.clip(RoundedCornerShape(14.dp)).background(c.surface).heightIn(min = 42.dp).padding(horizontal = 14.dp),
@@ -1455,7 +1456,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Mod
         Icon(Icons.Default.Search, null, Modifier.size(18.dp), tint = c.secondary)
         Spacer(Modifier.width(10.dp))
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text("Поиск сервера…", fontSize = 14.sp, color = c.tertiary)
+            if (value.isEmpty()) Text(placeholder, fontSize = 14.sp, color = c.tertiary)
             BasicTextField(
                 value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 textStyle = TextStyle(fontSize = 14.sp, color = c.text),
@@ -2005,22 +2006,24 @@ private fun AboutDialog(state: AppState, onDismiss: () -> Unit) {
 }
 
 /**
- * Programs that bypass the VPN, or (TUN) the only ones that use it; running ones + any .exe
- * picked by hand. In the system proxy: the exclusions only, for the programs that use it.
+ * Programs that bypass the VPN, or (TUN) the only ones that use it. «Выбранные» (by name, one
+ * file or a whole folder), then the running programs and the installed ones (Start menu and
+ * Windows' list of programs) with their own icons; «Добавить программу» / «Добавить папку» for
+ * the rest. In the system proxy: the exclusions only, for the programs that use it.
  */
 @Composable
 private fun AppsPage(state: AppState, onBack: () -> Unit) {
     val c = Palette.colors
-    var apps by remember { mutableStateOf<List<RunningApps.App>>(emptyList()) }
+    var running by remember { mutableStateOf<List<RunningApps.App>>(emptyList()) }
+    /** Null while the Start menu and the registry are still being read (a few seconds). */
+    var installed by remember { mutableStateOf<List<InstalledApps.App>?>(null) }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunningApps.list() } }
-    val excluded = state.pickedApps
+    LaunchedEffect(Unit) { running = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunningApps.list() } }
+    LaunchedEffect(Unit) { installed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { InstalledApps.list() } }
+    val picked = state.pickedApps
     val tun = state.mode == "tun"
     val only = state.appsOnly
-    // Picked ones first (also those not running now), then the running ones.
-    val rows = (excluded.sortedBy { it.lowercase() }.map { e -> apps.firstOrNull { it.exe.equals(e, true) } ?: RunningApps.App(e, "") } +
-        apps.filter { a -> excluded.none { it.equals(a.exe, true) } })
-        .filter { query.isBlank() || query.trim().lowercase() in it.exe.lowercase() }
+    val rows = remember(picked, running, installed, query) { AppRows.build(picked, running, installed.orEmpty(), query) }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 700.dp).fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2034,8 +2037,6 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                     if (only) 1 else 0,
                     { state.changeAppsMode(if (it == 1) "only" else "exclude") },
                 )
-            } else {
-                ProxyAppsBanner(state)
             }
             Text(
                 (if (only) "Через VPN идут только отмеченные программы. Остальные — напрямую, мимо VPN."
@@ -2043,41 +2044,164 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                     " Изменения применятся при выходе с этой страницы.",
                 fontSize = 12.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp),
             )
-            if (only && excluded.isEmpty()) {
+            if (only && picked.isEmpty()) {
                 Text(
                     "Не отмечена ни одна программа — через VPN сейчас не идёт ничего.",
                     fontSize = 12.sp, color = Red, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                SearchField(query, { query = it }, Modifier.weight(1f))
-                SecondaryButton("Добавить .exe", {
+                SearchField(query, { query = it }, Modifier.weight(1f), placeholder = "Поиск программы…")
+                SecondaryButton("Добавить программу", {
                     val fd = java.awt.FileDialog(null as java.awt.Frame?, "Выберите программу", java.awt.FileDialog.LOAD)
                     fd.setFilenameFilter { _, name -> name.endsWith(".exe", true) }
                     fd.file = "*.exe"
                     fd.isVisible = true
-                    fd.file?.let { state.setAppPicked(it, true) }
-                }, Modifier.width(170.dp), icon = Icons.Default.Add, height = 42.dp)
+                    val name = fd.file
+                    if (name != null && name.endsWith(".exe", true)) {
+                        state.pickApp(AppRules.forProgram(name, fd.directory?.let { AppRules.canonical(java.io.File(it, name)) }))
+                    }
+                }, Modifier.width(200.dp), icon = Icons.Default.Add, height = 42.dp)
+                SecondaryButton("Добавить папку", {
+                    FolderChooser.choose()?.let { dir -> AppRules.folder(AppRules.canonical(dir))?.let { state.pickApp(it) } }
+                }, Modifier.width(170.dp), icon = Icons.Default.Folder, height = 42.dp)
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
-                items(rows, key = { it.exe.lowercase() }) { app ->
-                    val on = excluded.any { it.equals(app.exe, true) }
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface)
-                            .rowClick { state.setAppPicked(app.exe, !on) }.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconTile(Icons.Default.AppRegistration, if (on) Brand else Color.Gray, 34.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(app.exe, fontWeight = FontWeight.Medium)
-                            if (app.path.isNotEmpty()) Text(app.path, fontSize = 11.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!tun) item(key = "banner") { ProxyAppsBanner(state) }
+                for (section in AppRow.Section.entries) {
+                    val list = rows.filter { it.section == section }.distinctBy { appRowKey(it) }
+                    val loading = section == AppRow.Section.INSTALLED && installed == null
+                    if (list.isEmpty() && !loading) continue
+                    item(key = "title-$section") {
+                        SectionTitle(
+                            when (section) {
+                                AppRow.Section.PICKED -> "Выбранные"
+                                AppRow.Section.RUNNING -> "Запущенные"
+                                AppRow.Section.INSTALLED -> "Установленные"
+                            },
+                        )
+                    }
+                    items(list, key = ::appRowKey) { row -> AppRowView(state, row) }
+                    if (loading) item(key = "loading") {
+                        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Spinner(15.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Ищем установленные программы…", fontSize = 13.sp, color = c.secondary)
                         }
-                        TitanSwitch(on, { state.setAppPicked(app.exe, it) })
                     }
                 }
             }
         }
+    }
+}
+
+private fun appRowKey(row: AppRow): String = "${row.section}:${row.entry ?: row.path ?: row.folder ?: row.title}".lowercase()
+
+/**
+ * One program: its icon, name and path, the switch; «Вся папка» for an installed program and
+ * for a name other programs have too (which also says so).
+ */
+@Composable
+private fun AppRowView(state: AppState, row: AppRow) {
+    val c = Palette.colors
+    val on = row.section == AppRow.Section.PICKED
+    fun toggle() {
+        when {
+            on -> row.entry?.let { state.setAppPicked(it, false) }
+            row.name.isNotEmpty() -> state.pickApp(AppRules.forProgram(row.name, row.path))
+            else -> row.folder?.let(AppRules::folder)?.let { state.pickApp(it) }
+        }
+    }
+    val folderChip = row.folder != null && row.name.isNotEmpty() && (row.generic || row.section == AppRow.Section.INSTALLED)
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface)
+            .rowClick { toggle() }.padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AppIconView(row.icon, on)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(row.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            row.detail?.let { Text(it, fontSize = 11.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (row.generic) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, color = Orange)
+        }
+        if (folderChip) {
+            Spacer(Modifier.width(8.dp))
+            FolderChip { row.folder?.let(AppRules::folder)?.let { state.pickApp(it, instead = row.entry) } }
+        }
+        Spacer(Modifier.width(10.dp))
+        TitanSwitch(on, { toggle() })
+    }
+}
+
+/** The program's (or folder's) own icon once read; the generic tile meanwhile or without one. */
+@Composable
+private fun AppIconView(path: String?, on: Boolean) {
+    val icon by produceState(path?.let(AppIcons::cached), path) {
+        if (path != null && value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AppIcons.load(path) }
+    }
+    val bitmap = icon
+    if (bitmap != null) Image(bitmap, null, Modifier.size(34.dp))
+    else IconTile(Icons.Default.AppRegistration, if (on) Brand else Color.Gray, 34.dp)
+}
+
+@Composable
+private fun FolderChip(onClick: () -> Unit) {
+    var hovered by remember { mutableStateOf(false) }
+    Row(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(Brand.copy(alpha = if (hovered) 0.18f else 0.1f))
+            .press(scale = 0.95f, onHover = { hovered = it }, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Folder, null, Modifier.size(14.dp), tint = Brand)
+        Spacer(Modifier.width(5.dp))
+        Text("Вся папка", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Brand, maxLines = 1)
+    }
+}
+
+/**
+ * «Добавить папку»: Swing's folder chooser in Windows' own look, its texts in Russian (Swing has
+ * no Russian of its own). Null when cancelled.
+ */
+private object FolderChooser {
+    private var prepared = false
+
+    fun choose(): java.io.File? {
+        prepare()
+        val chooser = javax.swing.JFileChooser().apply {
+            dialogTitle = "Выберите папку программы"
+            fileSelectionMode = javax.swing.JFileChooser.DIRECTORIES_ONLY
+            isAcceptAllFileFilterUsed = false
+            approveButtonText = "Выбрать папку"
+        }
+        return if (chooser.showOpenDialog(null) == javax.swing.JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+    }
+
+    private fun prepare() {
+        if (prepared) return
+        prepared = true
+        runCatching { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()) }
+        mapOf(
+            "FileChooser.cancelButtonText" to "Отмена",
+            "FileChooser.cancelButtonToolTipText" to "Закрыть без выбора",
+            "FileChooser.openButtonText" to "Выбрать",
+            "FileChooser.lookInLabelText" to "Папка:",
+            "FileChooser.fileNameLabelText" to "Имя:",
+            "FileChooser.folderNameLabelText" to "Папка:",
+            "FileChooser.filesOfTypeLabelText" to "Тип:",
+            "FileChooser.upFolderToolTipText" to "Вверх",
+            "FileChooser.homeFolderToolTipText" to "Рабочий стол",
+            "FileChooser.newFolderToolTipText" to "Новая папка",
+            "FileChooser.listViewButtonToolTipText" to "Список",
+            "FileChooser.detailsViewButtonToolTipText" to "Таблица",
+            "FileChooser.viewMenuButtonToolTipText" to "Вид",
+            "FileChooser.fileNameHeaderText" to "Имя",
+            "FileChooser.fileSizeHeaderText" to "Размер",
+            "FileChooser.fileDateHeaderText" to "Изменён",
+            "FileChooser.fileTypeHeaderText" to "Тип",
+            "FileChooser.acceptAllFileFilterText" to "Все файлы",
+            "FileChooser.newFolderErrorText" to "Не удалось создать папку",
+        ).forEach { (k, v) -> javax.swing.UIManager.put(k, v) }
     }
 }
 
