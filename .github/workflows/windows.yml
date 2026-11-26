@@ -98,9 +98,27 @@ jobs:
           Copy-Item package/flags/1x1/*.svg desktop/src/main/resources/flags/
           (Get-ChildItem desktop/src/main/resources/flags).Count
 
-      # The ping's rules (PingRun: one probe per host, the recheck) and its config, before anything is packaged.
+      # The ping's rules (PingRun: one probe per host, the recheck) and its config, the configs of
+      # «Раздельное туннелирование» (and their samples in desktop/build/split-samples), before anything is packaged.
       - name: Desktop unit tests
         run: .\gradlew.bat -p desktop test --no-daemon
+
+      # The samples checked by the cores the app ships: a rule sing-box or xray would refuse
+      # (a regex RE2 can't read, a field this version doesn't know) fails the build here, not
+      # on a user's PC. Nothing is started: sing-box check and xray -test only read the config.
+      - name: Check split tunneling configs with the bundled cores
+        shell: pwsh
+        run: |
+          $cores = (Resolve-Path desktop/resources/windows).Path
+          $env:XRAY_LOCATION_ASSET = $cores
+          $samples = Get-ChildItem desktop/build/split-samples -Filter *.json
+          if (-not $samples) { throw "no sample configs in desktop/build/split-samples" }
+          foreach ($f in $samples) {
+            if ($f.Name -like "tun-*") { & "$cores/sing-box.exe" check -c $f.FullName }
+            else { & "$cores/xray.exe" run -test -c $f.FullName }
+            if ($LASTEXITCODE -ne 0) { throw "$($f.Name) refused by the core" }
+            Write-Host "$($f.Name): OK"
+          }
 
       - name: Build installer
         run: .\gradlew.bat -p desktop packageMsi createDistributable --no-daemon
