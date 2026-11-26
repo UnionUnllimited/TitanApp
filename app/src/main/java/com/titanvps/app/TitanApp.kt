@@ -88,10 +88,11 @@ class TitanApp : Application() {
                 combine(repository.subscription, settings.reminders) { sub, _ -> sub }
                     .collect { runCatching { Reminders.update(this@TitanApp, it) } }
             }
-            // «Новости»: asked after every subscription fetch (it may bring another titan-config-url),
-            // and once at start with the key that was stored.
+            // «Новости»: asked after every subscription fetch (it may bring another titan-config-url);
+            // not for the stored one at start (a widget or the boot starts the process too), the app's
+            // opening asks itself (MainActivity.onStart).
             scope.launch {
-                repository.subscription.filterNotNull().distinctUntilChangedBy { it.fetchedAt }
+                repository.subscription.drop(1).filterNotNull().distinctUntilChangedBy { it.fetchedAt }
                     .collect { launch { runCatching { news.refresh() } } }
             }
             // «Уведомление с сервером» switched (or reset): the VPN notification redrawn.
