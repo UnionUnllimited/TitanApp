@@ -632,10 +632,11 @@ class AppState {
                 newsDone("200, постов: ${result.page.items.size}")
                 notifyNews()
             }
-            NewsClient.First.Same -> {
+            is NewsClient.First.Same -> {
                 newsGone = null
-                // state.json lost while news.json stayed: the baseline all the same.
-                newsMarks = News.arrived(newsMarks, news.items, now / 1000)
+                // state.json lost while news.json stayed: the baseline all the same, and as on a
+                // 200 a PC clock that runs ahead is capped by the answer's Date.
+                newsMarks = News.arrived(newsMarks, news.items, now / 1000, result.date)
                 news = news.copy(seenAt = newsMarks.seenAt)
                 newsDone("304")
             }

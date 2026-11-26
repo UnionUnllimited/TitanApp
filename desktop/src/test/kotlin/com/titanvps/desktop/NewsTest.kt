@@ -338,12 +338,12 @@ class NewsTest {
             assertTrue(c.first(feed.url(), 0) is NewsClient.First.Changed)
             assertEquals("\"v1\"", c.cache!!.etag)
             feed.answer = { it.sendResponseHeaders(304, -1) }
-            assertEquals(NewsClient.First.Same, c.first(feed.url(), 0))
+            assertTrue(c.first(feed.url(), 0) is NewsClient.First.Same)
             assertEquals("\"v1\"", feed.asked.last().headers["if-none-match"])
             // Kept across a restart: the same file, the same ETag.
             val again = client
             assertEquals(listOf("2", "1"), again.cache!!.page.items.map { it.id })
-            assertEquals(NewsClient.First.Same, again.first(feed.url(), 0))
+            assertTrue(again.first(feed.url(), 0) is NewsClient.First.Same)
             assertEquals("\"v1\"", feed.asked.last().headers["if-none-match"])
             // Another address (a new titan-config-url): asked without it.
             feed.answer = { it.send(200, PAGE, "\"v2\"") }
@@ -353,6 +353,20 @@ class NewsTest {
             File(tmp.root, "news.json").delete()
             again.first(feed.url("/panel/titan/v1/news"), 0)
             assertNull(feed.asked.last().headers["if-none-match"])
+        }
+    }
+
+    @Test
+    fun a304BringsTheAnswersDateToo() {
+        Feed().use { feed ->
+            val c = client
+            c.first(feed.url(), 0)
+            feed.answer = { it.sendResponseHeaders(304, -1) }
+            // A first baseline can be set on a 304 too (state.json lost, news.json kept): a PC
+            // clock that runs ahead is capped by the server's Date there as well.
+            val date = (c.first(feed.url(), 0) as NewsClient.First.Same).date
+            assertNotNull(date)
+            assertTrue(Math.abs(date!! - System.currentTimeMillis() / 1000) < 600)
         }
     }
 

@@ -4,6 +4,7 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONParserConfiguration
@@ -273,8 +274,11 @@ class NewsClient(private val file: File = File(AppPaths.dataDir, "news.json")) {
     sealed interface First {
         /** A new first page; [date]: the answer's Date (seconds). */
         data class Changed(val page: News.Page, val date: Long?) : First
-        /** 304: what is cached is still the first page. */
-        data object Same : First
+        /**
+         * 304: what is cached is still the first page. [date]: the answer's Date (seconds), for a
+         * baseline set only now (state.json lost while news.json stayed).
+         */
+        data class Same(val date: Long?) : First
         /** 404: an older Titan Control without news. */
         data object Gone : First
         data class Failed(val reason: String) : First
@@ -314,7 +318,7 @@ class NewsClient(private val file: File = File(AppPaths.dataDir, "news.json")) {
                 cache = Cache(url.toString(), r.etag.takeIf { written }, nowMs, page)
                 First.Changed(page, r.date)
             }
-            Result.NotModified -> if (etag != null) First.Same else First.Failed("304 без If-None-Match")
+            is Result.NotModified -> if (etag != null) First.Same(r.date) else First.Failed("304 без If-None-Match")
             Result.Gone -> First.Gone
             is Result.Failed -> First.Failed(r.reason)
         }
@@ -327,7 +331,7 @@ class NewsClient(private val file: File = File(AppPaths.dataDir, "news.json")) {
             is Result.Ok -> News.parse(r.body)?.let { Older.Ok(it) } ?: Older.Failed("не лента новостей")
             is Result.Failed -> Older.Failed(r.reason, r.code)
             Result.Gone -> Older.Failed("HTTP 404", 404)
-            Result.NotModified -> Older.Failed("HTTP 304", 304)
+            is Result.NotModified -> Older.Failed("HTTP 304", 304)
         }
     }
 
@@ -345,7 +349,7 @@ class NewsClient(private val file: File = File(AppPaths.dataDir, "news.json")) {
     private sealed interface Result {
         /** [date]: the answer's Date, seconds. */
         class Ok(val body: ByteArray, val etag: String?, val date: Long?) : Result
-        data object NotModified : Result
+        class NotModified(val date: Long?) : Result
         data object Gone : Result
         class Failed(val reason: String, val code: Int = 0) : Result
     }
@@ -371,7 +375,7 @@ class NewsClient(private val file: File = File(AppPaths.dataDir, "news.json")) {
             .build()
         client.newCall(request).execute().use { r ->
             return when {
-                r.code == 304 -> Result.NotModified
+                r.code == 304 -> Result.NotModified(r.date())
                 r.code == 404 -> Result.Gone
                 r.code != 200 -> Result.Failed("HTTP ${r.code}", r.code)
                 r.body.contentLength() > News.MAX_BYTES -> Result.Failed("больше 512 КБ")
@@ -379,11 +383,14 @@ class NewsClient(private val file: File = File(AppPaths.dataDir, "news.json")) {
                     val source = r.body.source()
                     // More than the cap: dropped whole, without reading the rest.
                     if (source.request(News.MAX_BYTES + 1L)) Result.Failed("больше 512 КБ")
-                    else Result.Ok(source.readByteArray(), News.etag(r.header("ETag")), r.headers.getDate("Date")?.time?.div(1000))
+                    else Result.Ok(source.readByteArray(), News.etag(r.header("ETag")), r.date())
                 }
             }
         }
     }
+
+    /** The answer's Date, seconds. */
+    private fun Response.date(): Long? = headers.getDate("Date")?.time?.div(1000)
 
     private fun viaCore(proxyPort: Int): OkHttpClient? =
         proxyPort.takeIf { it > 0 }?.let { direct.newBuilder().proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", it))).build() }
