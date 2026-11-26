@@ -26,7 +26,9 @@ import com.titanvps.app.vpn.VpnTileService
 import com.titanvps.app.widget.TitanWidget
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -85,6 +87,12 @@ class TitanApp : Application() {
             scope.launch {
                 combine(repository.subscription, settings.reminders) { sub, _ -> sub }
                     .collect { runCatching { Reminders.update(this@TitanApp, it) } }
+            }
+            // «Новости»: asked after every subscription fetch (it may bring another titan-config-url),
+            // and once at start with the key that was stored.
+            scope.launch {
+                repository.subscription.filterNotNull().distinctUntilChangedBy { it.fetchedAt }
+                    .collect { launch { runCatching { news.refresh() } } }
             }
             // «Уведомление с сервером» switched (or reset): the VPN notification redrawn.
             scope.launch {

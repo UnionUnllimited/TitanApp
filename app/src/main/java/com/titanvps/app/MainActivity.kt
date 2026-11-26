@@ -22,6 +22,7 @@ import androidx.activity.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.titanvps.app.reminders.Reminders
 import com.titanvps.app.ui.MainViewModel
@@ -65,6 +66,13 @@ class MainActivity : ComponentActivity() {
                 // Notifications are asked for once, after the first connect (not next to the
                 // VPN prompt when the key is added).
                 launch { VpnStatus.state.collect { if (it is VpnState.Connected) askNotificationsOnce() } }
+                // «Новости» while the app is on screen (onStart asks too).
+                launch {
+                    while (true) {
+                        delay(NEWS_EVERY_MS)
+                        viewModel.refreshNews()
+                    }
+                }
             }
         }
 
@@ -117,6 +125,8 @@ class MainActivity : ComponentActivity() {
     // comes back, not only this screen).
     override fun onStart() {
         super.onStart()
+        // At most once a minute (NewsRepository), also after a turn of the screen.
+        viewModel.refreshNews()
         if (wasStopped) {
             wasStopped = false
             quietRefresh()
@@ -152,5 +162,6 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_SUBSCRIPTION = "open_subscription"
         private const val KEY_NOTIFICATIONS_ASKED = "notif_asked"
         private const val QUIET_REFRESH_MS = 30 * 60_000L
+        private const val NEWS_EVERY_MS = 15 * 60_000L
     }
 }
