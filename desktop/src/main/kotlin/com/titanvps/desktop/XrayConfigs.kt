@@ -14,6 +14,8 @@ object XrayConfigs {
     const val ACCESS_LOG = "xray-access.log"
     const val ERROR_LOG = "xray-error.log"
     private const val BLOCK_TAG = "titan-block"
+    /** Our own freedom outbound for the programs that bypass the VPN (not the panel's: its settings are its own). */
+    const val DIRECT_TAG = "titan-direct"
     /** YouTube's QUIC is blocked (as on Android and iPhone): its playback falls back to TCP. */
     private val YOUTUBE_DOMAINS = listOf(
         "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com",
@@ -94,10 +96,12 @@ object XrayConfigs {
      * [sniffingEnable]: the subscription's `sniffing-enable`; false turns the inbounds' sniffing
      * off, null or true leave it as always (on). [accessLog]: every connection's line in
      * xray-access.log, only for Технический режим (as on iPhone: no list of visited sites on disk).
+     * [bypassApps]: system-proxy mode's «Раздельное туннелирование» ([AppRule] entries), the
+     * programs that go direct; empty in TUN, where every connection comes from sing-box.exe.
      */
     fun buildProxyConfig(
         serverJson: String, socksPort: Int, httpPort: Int, logDir: String, proxyTag: String? = null, metricsPort: Int = 0,
-        sniffingEnable: Boolean? = null, accessLog: Boolean = false,
+        sniffingEnable: Boolean? = null, accessLog: Boolean = false, bypassApps: Collection<String> = emptyList(),
     ): String {
         val cfg = JSONObject(serverJson)
         val panelSniffing = cfg.remove(SNIFFING_KEY) as? JSONObject
@@ -152,6 +156,16 @@ object XrayConfigs {
                     .put("domain", JSONArray().put("domain:github.com").put("domain:githubusercontent.com").put("domain:githubassets.com"))
                     .put("outboundTag", proxyTag)
             )
+        }
+        // Programs that bypass the VPN: xray looks up which program opened each connection to our
+        // local inbounds (a browser, Telegram: those that use the system proxy). After the GitHub
+        // rule, before the panel's: they go direct whatever the panel routes.
+        val bypass = bypassApps.mapNotNull(AppRules::parse).filterNot(AppRules::isOurs).map(AppRules::xrayProcess).distinct()
+        if (bypass.isNotEmpty()) {
+            if ((0 until outbounds.length()).none { outbounds.optJSONObject(it)?.optString("tag") == DIRECT_TAG }) {
+                outbounds.put(JSONObject().put("tag", DIRECT_TAG).put("protocol", "freedom"))
+            }
+            updated.put(JSONObject().put("type", "field").put("process", JSONArray(bypass)).put("outboundTag", DIRECT_TAG))
         }
         for (i in 0 until old.length()) updated.put(old.get(i))
         routing.put("rules", updated)

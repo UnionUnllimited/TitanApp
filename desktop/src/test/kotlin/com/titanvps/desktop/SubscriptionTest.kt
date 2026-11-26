@@ -192,8 +192,8 @@ class SubscriptionTest {
             .toString(),
     ).single()
 
-    private fun build(sniffing: Boolean? = null, accessLog: Boolean = false, json: String = server.xrayJson) =
-        JSONObject(XrayConfigs.buildProxyConfig(json, 10801, 10802, "C:/logs", "proxy", 0, sniffing, accessLog))
+    private fun build(sniffing: Boolean? = null, accessLog: Boolean = false, json: String = server.xrayJson, bypass: List<String> = emptyList()) =
+        JSONObject(XrayConfigs.buildProxyConfig(json, 10801, 10802, "C:/logs", "proxy", 0, sniffing, accessLog, bypass))
 
     private fun JSONObject.inboundSniffing(i: Int) = getJSONArray("inbounds").getJSONObject(i).getJSONObject("sniffing")
 
@@ -247,6 +247,60 @@ class SubscriptionTest {
         assertEquals("none", build().getJSONObject("log").getString("access"))
         assertEquals("C:/logs/xray-access.log", build(accessLog = true).getJSONObject("log").getString("access"))
         assertEquals("C:/logs/xray-error.log", build().getJSONObject("log").getString("error"))
+    }
+
+    // ------------------------------------------------------------ system proxy: programs that bypass the VPN
+
+    private fun JSONObject.outbounds() = getJSONArray("outbounds").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+
+    @Test
+    fun excludedProgramsGoDirectAfterGithubBeforeThePanel() {
+        val cfg = build(bypass = listOf("Telegram.exe", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "D:\\Игры\\"))
+        val rules = cfg.getJSONObject("routing").getJSONArray("rules")
+        assertEquals(4, rules.length())
+        // YouTube's QUIC, GitHub through the VPN, then ours, then the panel's.
+        assertTrue(rules.getJSONObject(1).getJSONArray("domain").toList().contains("domain:github.com"))
+        val bypass = rules.getJSONObject(2)
+        assertEquals(
+            listOf("Telegram", "C:/Program Files/Google/Chrome/Application/chrome.exe", "D:/Игры/"),
+            bypass.getJSONArray("process").toList(),
+        )
+        assertEquals(XrayConfigs.DIRECT_TAG, bypass.getString("outboundTag"))
+        assertEquals(setOf("type", "process", "outboundTag"), bypass.keySet())
+        assertTrue(rules.getJSONObject(3).getJSONArray("domain").toList().contains("geosite:category-ru"))
+        // Our own freedom outbound, once, after the proxy (still the first: Xray's default).
+        val direct = cfg.outbounds().filter { it.optString("tag") == XrayConfigs.DIRECT_TAG }
+        assertEquals(1, direct.size)
+        assertEquals("freedom", direct.single().getString("protocol"))
+        assertEquals("proxy", cfg.outbounds().first().getString("tag"))
+    }
+
+    @Test
+    fun ourDirectOutboundIsAddedOnceAndOnlyWhenNeeded() {
+        // Nothing picked (or ours only): no rule, no outbound, the config as before.
+        for (bypass in listOf(emptyList(), listOf("xray.exe", "Titan VPS.exe", "relative\\x.exe"))) {
+            val cfg = build(bypass = bypass)
+            assertEquals(3, cfg.getJSONObject("routing").getJSONArray("rules").length())
+            assertTrue(cfg.outbounds().none { it.optString("tag") == XrayConfigs.DIRECT_TAG })
+        }
+        // A config that has it already (as a panel could): not a second one.
+        val json = JSONObject(server.xrayJson).apply {
+            getJSONArray("outbounds").put(JSONObject().put("tag", XrayConfigs.DIRECT_TAG).put("protocol", "freedom"))
+        }.toString()
+        val cfg = build(json = json, bypass = listOf("game.exe", "game.exe"))
+        assertEquals(1, cfg.outbounds().count { it.optString("tag") == XrayConfigs.DIRECT_TAG })
+        assertEquals(listOf("game"), cfg.getJSONObject("routing").getJSONArray("rules").getJSONObject(2).getJSONArray("process").toList())
+    }
+
+    @Test
+    fun xrayGetsTheProgramsInTheSystemProxyOnly() {
+        val excluded = setOf("game.exe", "C:\\Games\\")
+        // TUN: sing-box splits, every connection reaches xray from sing-box.exe.
+        assertEquals(emptyList<String>(), AppSplit.of(true, "exclude", excluded, emptySet()).xrayBypass(tun = true))
+        assertEquals(emptyList<String>(), AppSplit.of(true, "only", excluded, setOf("chrome.exe")).xrayBypass(tun = true))
+        // System proxy: the exclusions, also when «Только выбранные» is TUN's choice.
+        assertEquals(listOf("C:\\Games\\", "game.exe"), AppSplit.of(false, "exclude", excluded, emptySet()).xrayBypass(tun = false))
+        assertEquals(listOf("C:\\Games\\", "game.exe"), AppSplit.of(false, "only", excluded, setOf("chrome.exe")).xrayBypass(tun = false))
     }
 
     // ------------------------------------------------------------ off a bypass server

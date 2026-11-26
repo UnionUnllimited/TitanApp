@@ -540,6 +540,7 @@ class AppState {
         if (waitsForAdmin) { needAdmin = true; return }
         // Fixed for this connect: another mode picked meanwhile starts a new one.
         val useTun = mode == "tun"
+        val split = AppSplit.of(useTun, appsMode, excludedApps, vpnApps)
         val gen = conn.next()
         revives = 0
         resetCheck()
@@ -574,7 +575,7 @@ class AppState {
                             core.start(
                                 XrayConfigs.buildProxyConfig(
                                     prepared, socks, http, logDir, server.proxyTag, metrics,
-                                    sniffingEnable = sub.info.sniffing, accessLog = techMode,
+                                    sniffingEnable = sub.info.sniffing, accessLog = techMode, bypassApps = split.xrayBypass(useTun),
                                 ),
                                 geo,
                             )
@@ -592,7 +593,7 @@ class AppState {
                             // The whole PC through the tunnel; no system proxy then.
                             runCatching { SystemProxy.restore() }
                             step("Включаем VPN для всего компьютера…")
-                            tun.start(TunConfig.build(socks, pickedApps, appsMode == "only", logDir))
+                            tun.start(TunConfig.build(socks, split.apps, split.only, logDir))
                             tunSocks = socks
                         } else {
                             tun.stop()

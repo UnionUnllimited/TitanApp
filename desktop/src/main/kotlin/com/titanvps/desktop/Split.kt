@@ -145,6 +145,12 @@ object Re2 {
  * and the unreadable ones left out; [only]: they are the only programs through the VPN.
  */
 data class AppSplit(val apps: List<String>, val only: Boolean) {
+    /**
+     * The programs xray sends direct by itself: system proxy only. In TUN sing-box splits, and
+     * xray sees sing-box.exe as every connection's program.
+     */
+    fun xrayBypass(tun: Boolean): List<String> = if (tun || only) emptyList() else apps
+
     companion object {
         val NONE = AppSplit(emptyList(), false)
 
