@@ -98,12 +98,20 @@ object TunConfig {
     internal val ALWAYS_DIRECT = listOf("xray.exe", "sing-box.exe", "naive.exe", "mieru.exe", "Titan VPS.exe")
 
     /**
-     * [apps] bypass the VPN, or with [only] are the only programs that go through it (with
-     * nothing picked then, nothing does).
+     * [apps] ([AppRule] entries: names, exe files, folders) bypass the VPN, or with [only] are
+     * the only programs that go through it (with nothing picked then, nothing does). Our own
+     * cores come first whatever the lists say.
      */
     fun build(socksPort: Int, apps: Collection<String>, only: Boolean, logDir: String): String {
-        val direct = (ALWAYS_DIRECT + if (only) emptyList() else apps).distinctBy { it.lowercase() }
-        val viaVpn = apps.filterNot { a -> ALWAYS_DIRECT.any { it.equals(a, true) } }.distinctBy { it.lowercase() }
+        val rules = apps.mapNotNull(AppRules::parse).filterNot(AppRules::isOurs).distinctBy { it.entry.lowercase() }
+        // sing-box ANDs different fields of one rule: names and paths go in rules of their own.
+        val names = rules.filterIsInstance<AppRule.Name>().map { it.entry }
+        val paths = rules.mapNotNull(AppRules::pathRegex)
+        val picked = if (only) "proxy" else "direct"
+        fun programs(key: String, value: String) = listOfNotNull(
+            names.takeIf { it.isNotEmpty() }?.let { JSONObject().put("process_name", JSONArray(it)).put(key, value) },
+            paths.takeIf { it.isNotEmpty() }?.let { JSONObject().put("process_path_regex", JSONArray(it)).put(key, value) },
+        )
         return JSONObject()
             .put("log", JSONObject().put("level", "warn").put("output", "$logDir/sing-box.log").put("timestamp", true))
             .put(
@@ -116,7 +124,9 @@ object TunConfig {
                     )
                     .put(
                         "rules", JSONArray()
-                            .put(JSONObject().put("process_name", JSONArray(direct)).put("server", "local")),
+                            .put(JSONObject().put("process_name", JSONArray(ALWAYS_DIRECT)).put("server", "local"))
+                            // Excluded programs that look names up themselves: without the VPN too.
+                            .apply { if (!only) programs("server", "local").forEach { put(it) } },
                     )
                     // Also with "only": Windows resolves for every program in its DNS service
                     // (svchost), so a per-program DNS rule wouldn't match; through the VPN the
@@ -150,9 +160,10 @@ object TunConfig {
                         "rules", JSONArray()
                             .put(JSONObject().put("action", "sniff"))
                             .put(JSONObject().put("protocol", "dns").put("action", "hijack-dns"))
-                            .put(JSONObject().put("process_name", JSONArray(direct)).put("outbound", "direct"))
+                            // Our cores first, then the LAN, then the picked programs.
+                            .put(JSONObject().put("process_name", JSONArray(ALWAYS_DIRECT)).put("outbound", "direct"))
                             .put(JSONObject().put("ip_is_private", true).put("outbound", "direct"))
-                            .apply { if (only && viaVpn.isNotEmpty()) put(JSONObject().put("process_name", JSONArray(viaVpn)).put("outbound", "proxy")) },
+                            .apply { programs("outbound", picked).forEach { put(it) } },
                     ),
             )
             .toString(2)
