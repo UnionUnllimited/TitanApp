@@ -88,6 +88,7 @@ import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Loyalty
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
@@ -188,12 +189,15 @@ import kotlinx.coroutines.delay
 private enum class Tab(val title: String, val icon: ImageVector) {
     HOME("Главная", Icons.Default.Home),
     SUBSCRIPTION("Подписка", Icons.Default.WorkspacePremium),
+    NEWS("Новости", Icons.Default.Newspaper),
     PROFILE("Профиль", Icons.Default.Person),
 }
 
 @Composable
 fun App(state: AppState) {
     var tab by remember { mutableStateOf(Tab.HOME) }
+    // A news balloon's click, the tray's «Новости» row.
+    LaunchedEffect(state.newsRequests) { if (state.newsRequests > 0) tab = Tab.NEWS }
     val c = Palette.colors
     // Right-click menus (servers, text fields) in the app's colours.
     CompositionLocalProvider(LocalContextMenuRepresentation provides DefaultContextMenuRepresentation(c.surface, c.text, c.track)) {
@@ -210,6 +214,13 @@ fun App(state: AppState) {
                             when (tab) {
                                 Tab.HOME -> Home(state, sub, openSubscription = { tab = Tab.SUBSCRIPTION }, openProfile = { tab = Tab.PROFILE })
                                 Tab.SUBSCRIPTION -> SubscriptionPage(state, sub)
+                                Tab.NEWS -> NewsPage(state, sub) { to ->
+                                    tab = when (to) {
+                                        NewsAction.Tab.HOME -> Tab.HOME
+                                        NewsAction.Tab.SUBSCRIPTION -> Tab.SUBSCRIPTION
+                                        NewsAction.Tab.PROFILE -> Tab.PROFILE
+                                    }
+                                }
                                 Tab.PROFILE -> SettingsPage(state, openSubscription = { tab = Tab.SUBSCRIPTION }, openHome = { tab = Tab.HOME })
                             }
                         }
@@ -320,8 +331,10 @@ private fun Sidebar(tab: Tab, compact: Boolean, state: AppState, onTab: (Tab) ->
             }
         }
         Spacer(Modifier.height(30.dp))
+        val unread = state.news.unread
         Tab.entries.forEach { t ->
-            SidebarItem(t.icon, t.title, t == tab, compact) { onTab(t) }
+            val count = if (t == Tab.NEWS) unread else 0
+            SidebarItem(t.icon, t.title, t == tab, compact, News.badge(count), count.takeIf { it > 0 }?.let(News::unreadLabel)) { onTab(t) }
             Spacer(Modifier.height(6.dp))
         }
         Spacer(Modifier.weight(1f))
@@ -341,14 +354,31 @@ private fun Sidebar(tab: Tab, compact: Boolean, state: AppState, onTab: (Tab) ->
     }
 }
 
+/**
+ * A section's pill. [badge] («3», «9+»): a count at the end when wide, a dot on the icon when
+ * compact; [spoken] says it to screen readers («3 новых»).
+ */
 @Composable
-private fun SidebarItem(icon: ImageVector, title: String, selected: Boolean, compact: Boolean, onClick: () -> Unit) {
+private fun SidebarItem(
+    icon: ImageVector,
+    title: String,
+    selected: Boolean,
+    compact: Boolean,
+    badge: String? = null,
+    spoken: String? = null,
+    onClick: () -> Unit,
+) {
     val c = Palette.colors
     val shape = RoundedCornerShape(14.dp)
     var hovered by remember { mutableStateOf(false) }
     val color by animateColorAsState(if (selected) Color.White else if (hovered) c.text else c.secondary)
     Row(
         Modifier.fillMaxWidth().height(48.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Tab
+                this.selected = selected
+                contentDescription = listOfNotNull(title, spoken).joinToString(", ")
+            }
             .then(
                 if (selected) Modifier.shadow(8.dp, shape, ambientColor = Brand.copy(alpha = 0.35f), spotColor = Brand.copy(alpha = 0.4f))
                     .clip(shape).background(Palette.accent)
@@ -359,10 +389,27 @@ private fun SidebarItem(icon: ImageVector, title: String, selected: Boolean, com
         horizontalArrangement = if (compact) Arrangement.Center else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, title, Modifier.size(22.dp), tint = color)
+        Box {
+            Icon(icon, null, Modifier.size(22.dp), tint = color)
+            if (compact && badge != null) {
+                // On the icon's corner, ringed in what is behind it.
+                Box(
+                    Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-3).dp).size(11.dp).clip(CircleShape)
+                        .background(if (selected) Color.White else c.surface).padding(2.dp).clip(CircleShape).background(Red),
+                )
+            }
+        }
         if (!compact) {
             Spacer(Modifier.width(14.dp))
-            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = color)
+            Text(title, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = color, modifier = Modifier.weight(1f), maxLines = 1)
+            if (badge != null) {
+                Box(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(if (selected) Color.White else Red)
+                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                ) {
+                    Text(badge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (selected) Brand else Color.White, maxLines = 1)
+                }
+            }
         }
     }
 }

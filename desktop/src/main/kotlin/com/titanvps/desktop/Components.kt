@@ -687,6 +687,20 @@ object Fmt {
     fun date(unix: Long): String =
         if (unix <= 0) "Бессрочно" else SimpleDateFormat("d MMMM yyyy", ru).format(Date(unix * 1000))
 
+    /** A post's date: "Сегодня, 14:05", "Вчера, 09:30", "3 ноября", "3 ноября 2025" (another year). As on Android. */
+    fun postDate(atSec: Long, nowMillis: Long = System.currentTimeMillis(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        val at = java.time.Instant.ofEpochSecond(atSec).atZone(zone)
+        val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
+        val day = at.toLocalDate()
+        fun format(pattern: String) = at.format(java.time.format.DateTimeFormatter.ofPattern(pattern, ru))
+        return when {
+            day == today -> "Сегодня, " + format("HH:mm")
+            day == today.minusDays(1) -> "Вчера, " + format("HH:mm")
+            day.year == today.year -> format("d MMMM")
+            else -> format("d MMMM yyyy")
+        }
+    }
+
     /** 1 день, 2 дня, 5 дней. */
     fun plural(n: Long, one: String, few: String, many: String): String = "$n " + when {
         n % 100 in 11..14 -> many

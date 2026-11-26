@@ -277,6 +277,19 @@ class NewsTest {
         assertEquals("c1", left.next)
     }
 
+    @Test
+    fun postDates() {
+        val utc = java.time.ZoneId.of("UTC")
+        // 2026-11-26 12:00 UTC.
+        val now = 1_795_694_400_000L
+        assertEquals("Сегодня, 09:05", Fmt.postDate(1_795_683_900, now, utc))
+        assertEquals("Вчера, 23:59", Fmt.postDate(1_795_651_140, now, utc))
+        assertEquals("3 ноября", Fmt.postDate(1_793_707_200, now, utc))
+        assertEquals("31 декабря 2025", Fmt.postDate(1_767_182_400, now, utc))
+        // The day is the PC's: the same moment is "today" further east.
+        assertEquals("Сегодня, 02:59", Fmt.postDate(1_795_651_140, now, java.time.ZoneId.of("Europe/Moscow")))
+    }
+
     // ------------------------------------------------------------ over the network
 
     /** A feed on 127.0.0.1 that records what it was asked. */
