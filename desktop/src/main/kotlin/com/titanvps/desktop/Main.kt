@@ -76,6 +76,8 @@ fun main(args: Array<String>) {
     val startHidden = "--autostart" in args
     Splash.step("Загружаем настройки и подписку…", 0.3f)
     val state = try { AppState() } catch (e: Throwable) { logCrash(e); throw e }
+    // Started in the tray: «Новости» fetched before the window's first frame come as a balloon too.
+    state.windowShown = !startHidden || state.needAdmin
     Splash.step("Открываем окно…", 0.75f)
     if (startHidden) Splash.close()
     application {
