@@ -95,7 +95,7 @@ object TunConfig {
     const val INTERFACE = "Titan VPS"
 
     /** Exe names that must never go into the tunnel (loops otherwise). */
-    private val ALWAYS_DIRECT = listOf("xray.exe", "sing-box.exe", "naive.exe", "mieru.exe", "Titan VPS.exe")
+    internal val ALWAYS_DIRECT = listOf("xray.exe", "sing-box.exe", "naive.exe", "mieru.exe", "Titan VPS.exe")
 
     /**
      * [apps] bypass the VPN, or with [only] are the only programs that go through it (with
