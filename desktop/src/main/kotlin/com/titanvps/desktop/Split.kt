@@ -179,7 +179,8 @@ data class AppSplit(val apps: List<String>, val only: Boolean) {
 /**
  * A row of the page: a picked entry ([entry]), or a program no picked rule takes yet. [name]:
  * the exe's name ("" for a folder), [path] the exe's path when known, [folder] the folder
- * «Вся папка» picks, [icon] the file or folder whose icon the row shows.
+ * «Вся папка» picks, [icon] the file or folder whose icon the row shows, [pick] what its switch
+ * picks (null for a picked row: its switch unpicks [entry]).
  */
 data class AppRow(
     val section: Section,
@@ -190,6 +191,7 @@ data class AppRow(
     val folder: String?,
     val icon: String?,
     val entry: String? = null,
+    val pick: AppRule? = null,
 ) {
     enum class Section { PICKED, RUNNING, INSTALLED }
 
@@ -209,11 +211,22 @@ object AppRows {
         val rules = picked.map { it to AppRules.parse(it) }
         fun taken(name: String, path: String?) = rules.any { (_, r) -> r != null && AppRules.covers(r, name, path) }
         fun installedAt(path: String?) = path?.let { p -> installed.firstOrNull { it.exe.equals(p, ignoreCase = true) } }
-        /** The install folder the program at [path] is in, else its own. */
-        fun folderOf(path: String?): String? = path?.let { p ->
+        /** The install folder (Windows' lists) the program at [path] is in. */
+        fun installFolderOf(path: String?): String? = path?.let { p ->
             installed.mapNotNull { it.folder }.filter { p.startsWith(it, ignoreCase = true) }.maxByOrNull { it.length }
-                ?: AppRules.folder(AppRules.normalize(p).substringBeforeLast('\\'))?.entry
         }
+        /** The install folder the program at [path] is in, else its own. */
+        fun folderOf(path: String?): String? = installFolderOf(path)
+            ?: path?.let { p -> AppRules.folder(AppRules.normalize(p).substringBeforeLast('\\'))?.entry }
+        /**
+         * The switch of the program [name] at [path]: [AppRules.forProgram], but a name other
+         * programs have too in a known install folder picks that folder. Such a file is often
+         * the launcher of the program itself, another file there (Discord's Update.exe starts
+         * app-1.0.x\Discord.exe, a game's launcher.exe its game): alone it would leave the
+         * program in the VPN with its switch on.
+         */
+        fun pickFor(name: String, path: String?, installFolder: String?): AppRule =
+            installFolder?.takeIf { AppRules.isGeneric(name) }?.let(AppRules::folder) ?: AppRules.forProgram(name, path)
 
         val pickedRows = rules.map { (entry, rule) ->
             when (rule) {
@@ -235,7 +248,8 @@ object AppRows {
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
 
         val runningRows = running.filterNot { taken(it.exe, it.path) }.map { a ->
-            AppRow(AppRow.Section.RUNNING, installedAt(a.path)?.name ?: a.exe, a.path, a.exe, a.path, folderOf(a.path), a.path)
+            AppRow(AppRow.Section.RUNNING, installedAt(a.path)?.name ?: a.exe, a.path, a.exe, a.path, folderOf(a.path), a.path,
+                pick = pickFor(a.exe, a.path, installFolderOf(a.path)))
         }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
 
         val installedRows = installed.filterNot { a ->
@@ -243,7 +257,9 @@ object AppRows {
             if (exe != null) taken(AppRules.fileName(exe), exe) || running.any { it.path.equals(exe, ignoreCase = true) }
             else rules.any { (_, r) -> r is AppRule.Folder && a.folder?.startsWith(r.entry, ignoreCase = true) == true }
         }.map { a ->
-            AppRow(AppRow.Section.INSTALLED, a.name, a.exe ?: a.folder, a.exe?.let(AppRules::fileName).orEmpty(), a.exe, a.folder, a.exe ?: a.folder)
+            val pick = a.exe?.let { pickFor(AppRules.fileName(it), it, a.folder) } ?: a.folder?.let(AppRules::folder)
+            AppRow(AppRow.Section.INSTALLED, a.name, a.exe ?: a.folder, a.exe?.let(AppRules::fileName).orEmpty(), a.exe, a.folder, a.exe ?: a.folder,
+                pick = pick)
         }
 
         val q = query.trim().lowercase()

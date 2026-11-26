@@ -2112,21 +2112,19 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
 private fun appRowKey(row: AppRow): String = "${row.section}:${row.entry ?: row.path ?: row.folder ?: row.title}".lowercase()
 
 /**
- * One program: its icon, name and path, the switch; «Вся папка» for an installed program and
- * for a name other programs have too (which also says so).
+ * One program: its icon, name and path, the switch ([AppRow.pick]); «Вся папка» for an installed
+ * program and for a name other programs have too (which also says so), unless the switch takes
+ * the folder already.
  */
 @Composable
 private fun AppRowView(state: AppState, row: AppRow) {
     val c = Palette.colors
     val on = row.section == AppRow.Section.PICKED
     fun toggle() {
-        when {
-            on -> row.entry?.let { state.setAppPicked(it, false) }
-            row.name.isNotEmpty() -> state.pickApp(AppRules.forProgram(row.name, row.path))
-            else -> row.folder?.let(AppRules::folder)?.let { state.pickApp(it) }
-        }
+        if (on) row.entry?.let { state.setAppPicked(it, false) } else row.pick?.let { state.pickApp(it) }
     }
-    val folderChip = row.folder != null && row.name.isNotEmpty() && (row.generic || row.section == AppRow.Section.INSTALLED)
+    val takesFolder = row.pick is AppRule.Folder
+    val folderChip = row.folder != null && row.name.isNotEmpty() && !takesFolder && (row.generic || row.section == AppRow.Section.INSTALLED)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface)
             .rowClick { toggle() }.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -2137,7 +2135,7 @@ private fun AppRowView(state: AppState, row: AppRow) {
         Column(Modifier.weight(1f)) {
             Text(row.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             row.detail?.let { Text(it, fontSize = 11.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (row.generic) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, color = Orange)
+            if (row.generic && !takesFolder) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, color = Orange)
         }
         if (folderChip) {
             Spacer(Modifier.width(8.dp))

@@ -165,6 +165,26 @@ class AppPickerTest {
     }
 
     @Test
+    fun aGenericProgramWithAnInstallFolderIsPickedAsThatFolder() {
+        // Discord's shortcut starts Update.exe, which starts app-1.0.x\Discord.exe: that file alone
+        // would leave Discord itself in the VPN with its switch on.
+        val discord = AppRules.folder("$local\\Discord\\")
+        val rows = AppRows.build(emptySet(), running, installed)
+        assertEquals(discord, rows.single { it.title == "Discord" }.pick)
+        val updating = AppRows.build(emptySet(), running + RunningApps.App("Update.exe", "$local\\Discord\\Update.exe"), installed)
+        assertEquals(discord, updating.single { it.name == "Update.exe" }.pick)
+        // No install folder known: that file (Yandex Browser is browser.exe itself).
+        val yandex = "$local\\Yandex\\YandexBrowser\\Application\\browser.exe"
+        assertEquals(AppRule.Exe(yandex), rows.single { it.name == "browser.exe" }.pick)
+        // Other names: the name, as before; a folder-only row: its folder; a picked row: none (it unpicks).
+        assertEquals(AppRule.Name("Telegram.exe"), rows.single { it.name == "Telegram.exe" }.pick)
+        assertEquals(AppRule.Name("steam.exe"), rows.single { it.title == "Steam" }.pick)
+        val game = InstalledApps.App("Игра", null, "D:\\Игры\\Игра\\")
+        assertEquals(AppRules.folder("D:\\Игры\\Игра\\"), AppRows.build(emptySet(), emptyList(), listOf(game)).single().pick)
+        assertNull(AppRows.build(setOf("Telegram.exe"), running, installed).single { it.section == AppRow.Section.PICKED }.pick)
+    }
+
+    @Test
     fun searchLooksAtTitlesNamesAndPaths() {
         assertEquals(listOf("Steam", "steamwebhelper.exe"), AppRows.build(emptySet(), running, installed, " STEAM ").map { it.title }.sorted())
         assertEquals(listOf("Telegram Desktop"), AppRows.build(emptySet(), running, installed, "telegram.exe").map { it.title })
