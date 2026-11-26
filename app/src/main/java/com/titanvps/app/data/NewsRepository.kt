@@ -107,7 +107,7 @@ class NewsRepository(context: Context, private val subscription: () -> Subscript
     private fun fetchFirst(url: HttpUrl, now: Long): Boolean {
         val sameUrl = prefs.getString(KEY_URL, null) == url.toString()
         // If-None-Match only to the URL the cached page came from.
-        val etag = prefs.getString(KEY_ETAG, null)?.takeIf { sameUrl && cache.baseFile.exists() }
+        val etag = News.etag(prefs.getString(KEY_ETAG, null))?.takeIf { sameUrl && cache.baseFile.exists() }
         return when (val r = fetch(url, etag)) {
             is Result.Ok -> {
                 val page = News.parse(r.body)
@@ -285,7 +285,7 @@ class NewsRepository(context: Context, private val subscription: () -> Subscript
                     val source = r.body.source()
                     // More than the cap: dropped whole, without reading the rest.
                     if (source.request(News.MAX_BYTES + 1L)) Result.Failed("больше 512 КБ")
-                    else Result.Ok(source.readByteArray(), r.header("ETag"))
+                    else Result.Ok(source.readByteArray(), News.etag(r.header("ETag")))
                 }
             }
         }

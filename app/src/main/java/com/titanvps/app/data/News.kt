@@ -83,6 +83,7 @@ object News {
     private const val MAX_URL = 2048
     private const val MAX_COPY = 200
     private const val MAX_CURSOR = 64
+    private const val MAX_ETAG = 256
 
     data class Page(val items: List<NewsItem>, val next: String?)
 
@@ -167,6 +168,15 @@ object News {
         val place = v.substring("titanvps://".length).removeSuffix("/").lowercase()
         return NewsAction.Tab.entries.firstOrNull { it.wire == place }?.let(NewsAction::Screen) ?: named(place)
     }
+
+    /**
+     * An ETag that can be sent back as If-None-Match, or null: printable ASCII, at most 256
+     * characters. OkHttp reads any header but refuses to send a value with other characters
+     * (IllegalArgumentException, not an IOException), so a kept one would fail every later fetch,
+     * and crash the app where the fetch is launched on opening it.
+     */
+    fun etag(raw: String?): String? =
+        raw?.trim()?.takeIf { it.isNotEmpty() && it.length <= MAX_ETAG && it.all { c -> c in ' '..'~' } }
 
     /** An integer JSON number (not 1.5, not "1"). */
     private fun wholeNumber(v: Any?): Long? = when (v) {

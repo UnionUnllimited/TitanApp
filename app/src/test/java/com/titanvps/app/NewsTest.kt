@@ -3,11 +3,13 @@ package com.titanvps.app
 import com.titanvps.app.data.News
 import com.titanvps.app.data.NewsAction
 import com.titanvps.app.data.NewsFeed
+import okhttp3.Request
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -204,6 +206,20 @@ class NewsTest {
         assertNull(News.parse("""{"version":1,"items":[],"next":""}""")!!.next)
         assertNull(News.parse("""{"version":1,"items":[],"next":5}""")!!.next)
         assertNull(News.parse("""{"version":1,"items":[],"next":"${"a".repeat(65)}"}""")!!.next)
+    }
+
+    @Test
+    fun onlyAnEtagThatCanBeSentBackIsKept() {
+        assertEquals("\"5f2a\"", News.etag("\"5f2a\""))
+        assertEquals("W/\"5f2a\"", News.etag(" W/\"5f2a\" "))
+        assertNull(News.etag(null))
+        assertNull(News.etag(" "))
+        assertNull(News.etag("\"${"a".repeat(300)}\""))
+        // OkHttp reads such a header but won't send it back, and not with an IOException.
+        val odd = "\"é\""
+        assertThrows(IllegalArgumentException::class.java) { Request.Builder().header("If-None-Match", odd) }
+        assertNull(News.etag(odd))
+        assertNull(News.etag("\"a\u0000b\""))
     }
 
     @Test
