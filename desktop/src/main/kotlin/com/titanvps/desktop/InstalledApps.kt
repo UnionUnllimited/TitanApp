@@ -65,7 +65,7 @@ object InstalledApps {
      */
     private fun onDisk(app: App): App? {
         val exe = app.exe?.let(::File)?.takeIf { it.isFile }?.let { AppRules.exe(AppRules.canonical(it))?.entry }
-        val folder = app.folder?.let(::File)?.takeIf { it.isDirectory }?.let { AppRules.folder(AppRules.canonical(it))?.entry }
+        val folder = app.folder?.let(::File)?.takeIf { it.isDirectory }?.let { AppRules.programFolder(AppRules.canonical(it))?.entry }
         if (exe == null && folder == null) return null
         return app.copy(exe = exe, folder = folder)
     }
@@ -103,7 +103,7 @@ object InstalledApps {
             val name = line.substringBefore('\t', "").trim()
             val exe = AppRules.exe(line.substringAfter('\t', "").trim())?.entry ?: return@mapNotNull null
             if (name.isEmpty() || isUninstaller(name, exe)) return@mapNotNull null
-            App(name, exe, AppRules.folder(exe.substringBeforeLast('\\'))?.entry)
+            App(name, exe, AppRules.programFolder(exe.substringBeforeLast('\\'))?.entry)
         }
         .toList()
 
@@ -111,15 +111,16 @@ object InstalledApps {
      * One Uninstall key's values as a program; null for none: no name, a Windows component or
      * an update of another entry, nothing on disk to pick. An icon in Windows' folder is not the
      * program (an MSI keeps its icon as an .exe in Windows\Installer; others show msiexec.exe):
-     * its install folder still is.
+     * its install folder still is. An InstallLocation of many programs (all of Program Files)
+     * is not its folder: the program's own is.
      */
     internal fun uninstallEntry(values: Map<String, String?>, env: (String) -> String? = System::getenv): App? {
         val name = values["DisplayName"]?.trim().orEmpty()
         if (name.isEmpty() || values["SystemComponent"] == "1" || !values["ParentKeyName"].isNullOrBlank()) return null
         if (values["ReleaseType"]?.let { "update" in it.lowercase() || "hotfix" in it.lowercase() } == true) return null
         val exe = values["DisplayIcon"]?.let { iconExe(expand(it, env)) }?.takeUnless { isUninstaller(name, it) || WINDOWS.containsMatchIn(it) }
-        val folder = values["InstallLocation"]?.let { AppRules.folder(expand(it, env).trim().trim('"'))?.entry }
-            ?: exe?.let { AppRules.folder(it.substringBeforeLast('\\'))?.entry }
+        val folder = values["InstallLocation"]?.let { AppRules.programFolder(expand(it, env).trim().trim('"'))?.entry }
+            ?: exe?.let { AppRules.programFolder(it.substringBeforeLast('\\'))?.entry }
         if (exe == null && folder == null) return null
         return App(name, exe, folder)
     }

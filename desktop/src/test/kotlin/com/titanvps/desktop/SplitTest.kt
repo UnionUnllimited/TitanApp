@@ -75,6 +75,34 @@ class SplitTest {
     }
 
     @Test
+    fun aFolderOfManyProgramsIsRefused() {
+        // Titan VPS elsewhere (a portable copy): these are refused for what they are.
+        val app = listOf("D:\\Portable\\Titan VPS")
+        for (f in listOf(
+            "C:\\Program Files\\", "c:\\program files (x86)\\", "C:\\Program Files\\Common Files\\", "C:\\ProgramData\\",
+            "C:\\Windows\\", "C:\\Users\\", "C:\\Users\\Test\\", "C:\\Users\\Test\\AppData\\", "C:\\Users\\Test\\AppData\\Local\\",
+            "C:\\Users\\Test\\AppData\\Roaming\\", "C:\\Users\\Test\\AppData\\LocalLow\\", "C:\\Users\\Test\\AppData\\Local\\Programs\\",
+            "C:\\Users\\Test\\Desktop\\", "C:\\Users\\Test\\Documents\\", "D:\\Users\\Test\\Downloads\\",
+        )) {
+            assertTrue(f, AppRules.isShared(f))
+            assertNotNull(f, AppRules.refusal(AppRules.parse(f)!!, app))
+        }
+        // A program's own folder in them can be picked.
+        for (f in listOf(
+            "C:\\Program Files\\Google\\Chrome\\", "C:\\Program Files (x86)\\Steam\\", "C:\\Users\\Test\\AppData\\Local\\Discord\\",
+            "C:\\Users\\Test\\Downloads\\Tool\\", "C:\\Users\\Test\\AppData\\Local\\Programs\\Notion\\", "D:\\Games\\",
+        )) {
+            assertFalse(f, AppRules.isShared(f))
+            assertNull(f, AppRules.refusal(AppRules.parse(f)!!, app))
+        }
+        // The folder a program is in, as its own: not one of these.
+        assertEquals(AppRule.Folder("C:\\Games\\Tool\\"), AppRules.programFolder("C:\\Games\\Tool"))
+        assertNull(AppRules.programFolder("C:\\Program Files"))
+        assertNull(AppRules.programFolder("C:\\Users\\Test\\Downloads\\"))
+        assertNull(AppRules.programFolder("C:\\"))
+    }
+
+    @Test
     fun genericNamesAreKnown() {
         for (n in listOf("browser.exe", "Launcher.exe", "UPDATE.EXE", "setup.exe")) assertTrue(n, AppRules.isGeneric(n))
         assertFalse(AppRules.isGeneric("chrome.exe"))

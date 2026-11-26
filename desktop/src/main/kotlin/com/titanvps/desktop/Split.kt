@@ -32,6 +32,19 @@ object AppRules {
     private val DRIVE = Regex("""^[A-Za-z]:\\""")
     private val UNC = Regex("""^\\\\[^\\]+\\[^\\]+""")
 
+    /**
+     * A disk, and folders that hold many programs or a profile's files rather than one program
+     * (Program Files, AppData, Downloads…): picked whole, every program in them would bypass
+     * the VPN.
+     */
+    private val SHARED = listOf(
+        """[A-Za-z]:\\""",
+        """\\\\[^\\]+\\[^\\]+\\""",
+        """[A-Za-z]:\\Program Files(?: \(x86\))?\\(?:Common Files\\)?""",
+        """[A-Za-z]:\\(?:ProgramData|Windows|Users)\\""",
+        """[A-Za-z]:\\Users\\[^\\]+\\(?:AppData\\(?:(?:Local|Roaming|LocalLow)\\)?|AppData\\Local\\Programs\\|Desktop\\|Documents\\|Downloads\\)?""",
+    ).map { Regex("^$it$", RegexOption.IGNORE_CASE) }
+
     /** [entry] as a rule; null when it is none (blank, a relative path). */
     fun parse(entry: String): AppRule? {
         val e = entry.trim()
@@ -47,6 +60,12 @@ object AppRules {
 
     /** The rule for the folder at [path] (with or without the backslash at the end). */
     fun folder(path: String): AppRule.Folder? = parse(normalize(path).trimEnd('\\') + "\\") as? AppRule.Folder
+
+    /** A disk, or a folder of many programs ([SHARED]): not one program's own folder. */
+    fun isShared(folder: String): Boolean = (normalize(folder).trimEnd('\\') + "\\").let { f -> SHARED.any { it.matches(f) } }
+
+    /** The folder at [path] as a program's own («Вся папка»); none for a disk or a folder of many programs. */
+    fun programFolder(path: String): AppRule.Folder? = folder(path)?.takeUnless { isShared(it.entry) }
 
     /**
      * [file]'s path as Windows has it on disk, letter case included (xray compares paths
@@ -109,6 +128,7 @@ object AppRules {
         if (appDirs.any { (normalize(it).trimEnd('\\') + "\\").startsWith(e, ignoreCase = true) }) {
             return "В этой папке и сам Titan VPS — выберите папку самой программы"
         }
+        if (isShared(e)) return "В этой папке много программ — выберите папку самой программы"
         return null
     }
 
@@ -217,7 +237,7 @@ object AppRows {
         }
         /** The install folder the program at [path] is in, else its own. */
         fun folderOf(path: String?): String? = installFolderOf(path)
-            ?: path?.let { p -> AppRules.folder(AppRules.normalize(p).substringBeforeLast('\\'))?.entry }
+            ?: path?.let { p -> AppRules.programFolder(AppRules.normalize(p).substringBeforeLast('\\'))?.entry }
         /**
          * The switch of the program [name] at [path]: [AppRules.forProgram], but a name other
          * programs have too in a known install folder picks that folder. Such a file is often

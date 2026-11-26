@@ -86,6 +86,25 @@ class AppPickerTest {
     }
 
     @Test
+    fun aFolderOfManyProgramsIsNoProgramsFolder() {
+        // An InstallLocation that is all of Program Files: «Вся папка» would send every program
+        // there around the VPN. The program's own folder instead.
+        assertEquals(
+            InstalledApps.App("Tool", "C:\\Program Files (x86)\\Tool\\tool.exe", "C:\\Program Files (x86)\\Tool\\"),
+            InstalledApps.uninstallEntry(mapOf("DisplayName" to "Tool", "DisplayIcon" to "C:\\Program Files (x86)\\Tool\\tool.exe", "InstallLocation" to "C:\\Program Files (x86)")),
+        )
+        // A program right on the desktop: no folder of its own.
+        assertEquals(
+            listOf(InstalledApps.App("Tool", "C:\\Users\\Test\\Desktop\\tool.exe", null)),
+            InstalledApps.parseShortcuts("Tool\tC:\\Users\\Test\\Desktop\\tool.exe"),
+        )
+        // A running setup.exe in Downloads: «Вся папка» is not offered for Downloads.
+        val rows = AppRows.build(emptySet(), listOf(RunningApps.App("setup.exe", "C:\\Users\\Test\\Downloads\\setup.exe")), emptyList())
+        assertNull(rows.single().folder)
+        assertEquals(AppRule.Exe("C:\\Users\\Test\\Downloads\\setup.exe"), rows.single().pick)
+    }
+
+    @Test
     fun displayIconsAndVariables() {
         assertEquals("C:\\A\\a.exe", InstalledApps.iconExe("\"C:\\A\\a.exe\",0"))
         assertEquals("C:\\A\\a.exe", InstalledApps.iconExe("C:\\A\\a.exe,-101"))
