@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -68,6 +70,8 @@ fun NewsPage(state: AppState, sub: Subscription, onOpenTab: (NewsAction.Tab) -> 
     var openId by remember { mutableStateOf<String?>(null) }
     // The in-app cabinet for Тарифы, ГБ and Личный кабинет; Назад comes back here.
     var showCabinet by remember { mutableStateOf(false) }
+    // Where the list was: back from a post (narrow) or from the cabinet, not at the top again.
+    val listState = rememberLazyListState()
     DisposableEffect(Unit) {
         state.openNews()
         onDispose { state.closeNews() }
@@ -114,6 +118,7 @@ fun NewsPage(state: AppState, sub: Subscription, onOpenTab: (NewsAction.Tab) -> 
         onRefresh = { state.refreshNews(byHand = true) },
         onMore = state::loadMoreNews,
         onAction = ::run,
+        listState = listState,
     )
 }
 
@@ -130,6 +135,8 @@ internal fun NewsScreen(
     onRefresh: () -> Unit,
     onMore: () -> Unit,
     onAction: (NewsAction) -> Unit,
+    /** Kept by the caller over what replaces the list for a while (a post when narrow, the cabinet). */
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val unread = remember(feed.items, feed.seenAt) { News.unread(feed.items, feed.seenAt).mapTo(HashSet()) { it.id } }
     val isNew = { item: NewsItem -> item.id in fresh || item.id in unread }
@@ -144,7 +151,7 @@ internal fun NewsScreen(
                 Column(Modifier.width(LIST_WIDTH).fillMaxHeight()) {
                     NewsTitle(refreshing, onRefresh)
                     Spacer(Modifier.height(10.dp))
-                    NewsList(feed, isNew, shown?.id, refreshing, failed, loadingMore, onRefresh, onMore, Modifier.weight(1f)) { onOpen(it.id) }
+                    NewsList(feed, isNew, shown?.id, refreshing, failed, loadingMore, onRefresh, onMore, listState, Modifier.weight(1f)) { onOpen(it.id) }
                 }
                 Box(Modifier.weight(1f).fillMaxHeight().padding(top = 4.dp)) {
                     if (shown != null) {
@@ -167,7 +174,7 @@ internal fun NewsScreen(
                     } else {
                         NewsTitle(refreshing, onRefresh)
                         Spacer(Modifier.height(10.dp))
-                        NewsList(feed, isNew, null, refreshing, failed, loadingMore, onRefresh, onMore, Modifier.weight(1f)) { onOpen(it.id) }
+                        NewsList(feed, isNew, null, refreshing, failed, loadingMore, onRefresh, onMore, listState, Modifier.weight(1f)) { onOpen(it.id) }
                     }
                 }
             }
@@ -194,10 +201,11 @@ private fun NewsList(
     loadingMore: Boolean,
     onRefresh: () -> Unit,
     onMore: () -> Unit,
+    state: LazyListState,
     modifier: Modifier,
     onOpen: (NewsItem) -> Unit,
 ) {
-    LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
+    LazyColumn(modifier.fillMaxWidth(), state, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
         if (feed.all.isEmpty()) {
             item(key = "empty") { Empty(refreshing, failed, onRefresh) }
         }
