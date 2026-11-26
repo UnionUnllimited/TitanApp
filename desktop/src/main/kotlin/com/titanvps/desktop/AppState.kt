@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 sealed interface UpdateState {
@@ -126,6 +127,36 @@ class AppState {
     /** Saved as the app quits for an update with the VPN on: the next start connects again. */
     @Volatile private var reconnectAfterUpdate = false
 
+    /** «Новости» from Titan Control: the first page cached in news.json with its ETag. */
+    private val newsClient = NewsClient()
+    /** The first page and what «Показать ещё» added; seenAt is [newsMarks]'. */
+    var news by mutableStateOf(NewsFeed()); private set
+    /** Posts that were unread while Новости was in front: «Новое» until it is left. */
+    var newsFresh by mutableStateOf<Set<String>>(emptySet()); private set
+    var newsRefreshing by mutableStateOf(false); private set
+    var newsLoadingMore by mutableStateOf(false); private set
+    /** The last fetch of the first page failed: said on the page while nothing is cached. */
+    var newsFailed by mutableStateOf(false); private set
+    /** «Уведомлять о новостях»: a balloon by the tray for a new post while the window is hidden. */
+    var newsNotify by mutableStateOf(true); private set
+    /** What has been read and notified (state.json; never sent anywhere). */
+    @Volatile private var newsMarks = NewsMarks()
+    /** Bumped to bring Новости to the front (a balloon's click, the tray's row). */
+    var newsRequests by mutableIntStateOf(0); private set
+    /** The window is on screen (not in the tray, not minimized): set by the window. */
+    var windowShown by mutableStateOf(true)
+    /** Shows a news balloon by the tray icon; its click opens Новости (set by the window). */
+    var newsNotifier: ((title: String, text: String) -> Unit)? = null
+    /** One request at a time (the first page, «Показать ещё»). */
+    private val newsLock = kotlinx.coroutines.sync.Mutex()
+    /** The feed's URL and time (ms) of the last request, for the once-a-minute limit. */
+    private var newsLastTry: Pair<String, Long>? = null
+    /** The feed that answered 404 (an older Titan Control) and when: asked again after 6 hours. */
+    private var newsGone: Pair<String, Long>? = null
+    /** Технический режим: when the server last answered (ms, 0: not since start) and how. */
+    private var newsAnsweredAt = 0L
+    private var newsResult: String? = null
+
     val selected: Server? get() = subscription?.let { s -> s.servers.firstOrNull { it.id == selectedId } ?: s.servers.firstOrNull() }
 
     init {
@@ -144,6 +175,9 @@ class AppState {
         favorites = st.favorites
         reminders = st.reminders
         reminded = st.reminded
+        newsMarks = NewsMarks(st.newsSeenAt, st.newsBaseline, st.newsNotifiedAt)
+        newsNotify = st.newsNotify
+        newsClient.cache?.let { news = NewsFeed(it.page.items, it.page.next, seenAt = newsMarks.seenAt) }
         syncAutostart()
         Runtime.getRuntime().addShutdownHook(Thread { shutdown() })
         scope.launch {
@@ -166,6 +200,7 @@ class AppState {
                 kotlinx.coroutines.delay(REMIND_EVERY_MS)
                 subscription?.let { refreshIfStale(it.info.updateIntervalHours * HOUR_MS) }
                 remind()
+                refreshNews()
             }
         }
     }
@@ -178,6 +213,8 @@ class AppState {
             Repository.State(
                 subscription, selectedId, theme, mode, excludedApps, autoConnect, appsMode, vpnApps, techMode,
                 favorites, reminders, reminded, reconnectAfterUpdate,
+                newsSeenAt = newsMarks.seenAt, newsBaseline = newsMarks.baseline, newsNotifiedAt = newsMarks.notifiedAt,
+                newsNotify = newsNotify,
             )
         )
     }
@@ -266,6 +303,8 @@ class AppState {
                 if (gen != keyGen) return@launch
                 onDone()
                 remind()
+                // It may bring another titan-config-url.
+                refreshNews()
             } catch (e: Exception) {
                 if (gen != keyGen) return@launch
                 if (!silent) {
@@ -550,6 +589,175 @@ class AppState {
                 .onSuccess { if (gen == keyGen) account = it }
             if (accountGen == gen) accountLoading = false
         }
+    }
+
+    // ------------------------------------------------------------------ news
+
+    /**
+     * The first page of «Новости» again, with its ETag (usually a 304 without a body): when the
+     * subscription has loaded, every half an hour, when the window is shown. At most once a
+     * minute for the same feed unless [force] (Новости opened); within 6 hours of a 404 (an older
+     * Titan Control) only [byHand] (Обновить on the page).
+     */
+    fun refreshNews(force: Boolean = false, byHand: Boolean = false) {
+        val sub = subscription ?: return
+        val place = TitanControl.newsUrl(sub.info.configUrl, sub.url) ?: return
+        scope.launch {
+            newsLock.withLock {
+                val url = place.url.toString()
+                val now = System.currentTimeMillis()
+                if (!force && !byHand && newsLastTry?.let { it.first == url && now - it.second in 0 until NEWS_MIN_MS } == true) return@withLock
+                if (!byHand && newsGone?.let { it.first == url && now - it.second in 0 until NEWS_GONE_MS } == true) return@withLock
+                newsLastTry = url to now
+                newsRefreshing = true
+                val port = localProxyPort
+                val result = try {
+                    withContext(Dispatchers.IO) { newsClient.first(place.url, port) }
+                } finally {
+                    newsRefreshing = false
+                }
+                newsArrived(result, url, now)
+            }
+        }
+    }
+
+    private suspend fun newsArrived(result: NewsClient.First, url: String, now: Long) {
+        val before = newsMarks
+        when (result) {
+            is NewsClient.First.Changed -> {
+                newsGone = null
+                newsMarks = News.arrived(newsMarks, result.page.items, now / 1000, result.date)
+                // A new first page: what «Показать ещё» added goes.
+                news = NewsFeed(result.page.items, result.page.next, seenAt = newsMarks.seenAt)
+                newsDone("200, постов: ${result.page.items.size}")
+                notifyNews()
+            }
+            NewsClient.First.Same -> {
+                newsGone = null
+                // state.json lost while news.json stayed: the baseline all the same.
+                newsMarks = News.arrived(newsMarks, news.items, now / 1000)
+                news = news.copy(seenAt = newsMarks.seenAt)
+                newsDone("304")
+            }
+            NewsClient.First.Gone -> {
+                // The cache stays (and its ETag stays the cached URL's).
+                newsGone = url to now
+                newsDone("404: новостей на сервере нет")
+            }
+            is NewsClient.First.Failed -> {
+                newsResult = "ошибка: ${result.reason}"
+                newsFailed = true
+                System.err.println("news: ${result.reason}")
+            }
+        }
+        if (newsMarks != before) withContext(Dispatchers.IO) { persist() }
+    }
+
+    private fun newsDone(result: String) {
+        newsAnsweredAt = System.currentTimeMillis()
+        newsResult = result
+        newsFailed = false
+    }
+
+    /**
+     * A balloon for the newest post neither seen nor notified yet, while the window is hidden.
+     * At most one per post: with balloons off, or the window on screen (its badge says it), the
+     * post counts as notified all the same, so it doesn't pop up later.
+     */
+    private fun notifyNews() {
+        val item = News.toNotify(news.items, newsMarks.seenAt, newsMarks.notifiedAt) ?: return
+        newsMarks = newsMarks.copy(notifiedAt = item.at)
+        if (newsNotify && !windowShown) newsNotifier?.invoke("Новости Titan VPS", item.title)
+    }
+
+    /** «Показать ещё»: the next older page, kept in memory only; a failure says so. */
+    fun loadMoreNews() {
+        if (newsLoadingMore) return
+        val cursor = news.next ?: return
+        val sub = subscription ?: return
+        val place = TitanControl.newsUrl(sub.info.configUrl, sub.url) ?: return
+        newsLoadingMore = true
+        scope.launch {
+            try {
+                newsLock.withLock {
+                    val port = localProxyPort
+                    when (val r = withContext(Dispatchers.IO) { newsClient.older(place.url, cursor, port) }) {
+                        is NewsClient.Older.Ok -> {
+                            // Unless the first page was replaced meanwhile.
+                            if (news.next == cursor) news = news.plus(r.page)
+                            newsDone("200, ещё постов: ${r.page.items.size}")
+                        }
+                        is NewsClient.Older.Failed -> {
+                            // A cursor the server refuses (400) is dropped: nothing more to show.
+                            if (r.code == 400 && news.next == cursor) news = news.copy(next = null)
+                            newsResult = "ошибка: ${r.reason}"
+                            showToast("Не удалось загрузить новости. Попробуйте ещё раз", Toast.Kind.WARNING)
+                        }
+                    }
+                }
+            } finally {
+                newsLoadingMore = false
+            }
+        }
+    }
+
+    /** Новости opened: asked at once. */
+    fun openNews() = refreshNews(force = true)
+
+    /**
+     * Новости in front of the user (the page shown, the window on screen and focused): what is
+     * unread is seen now and keeps «Новое» until the page is left.
+     */
+    fun markNewsSeen() {
+        val unread = News.unread(news.items, newsMarks.seenAt)
+        if (unread.isEmpty()) return
+        newsFresh = newsFresh + unread.map { it.id }
+        newsMarks = newsMarks.copy(seenAt = News.seen(news.items, newsMarks.seenAt))
+        news = news.copy(seenAt = newsMarks.seenAt)
+        scope.launch(Dispatchers.IO) { persist() }
+    }
+
+    /** Новости left: the chips and the older pages go. */
+    fun closeNews() {
+        newsFresh = emptySet()
+        news = news.firstOnly()
+    }
+
+    /** Brings Новости to the front (the window shows it once it is open). */
+    fun requestNews() {
+        newsRequests++
+    }
+
+    fun changeNewsNotify(value: Boolean) {
+        newsNotify = value
+        scope.launch(Dispatchers.IO) { persist() }
+    }
+
+    /** «Новости» in Технический режим: where the feed is asked (its kind, not the address) and how it went. */
+    data class NewsInfo(
+        val source: TitanControl.Source?,
+        val etag: String?,
+        val count: Int,
+        val unread: Int,
+        /** ms; 0: not since the app started. */
+        val answeredAt: Long,
+        /** When the cached first page came, ms; 0: none cached. */
+        val cachedAt: Long,
+        val result: String?,
+    )
+
+    fun newsInfo(): NewsInfo {
+        val sub = subscription
+        val cache = newsClient.cache
+        return NewsInfo(
+            source = sub?.let { TitanControl.newsUrl(it.info.configUrl, it.url)?.source },
+            etag = cache?.etag,
+            count = news.all.size,
+            unread = news.unread,
+            answeredAt = newsAnsweredAt,
+            cachedAt = cache?.savedAt ?: 0,
+            result = newsResult,
+        )
     }
 
     fun changeTheme(value: String) {
@@ -1067,6 +1275,9 @@ class AppState {
         /** A failed quiet fetch (start-up, background) is tried once more after this. */
         const val RETRY_MS = 10_000L
         const val DAY = 86_400L
+        /** «Новости»: the same feed at most once a minute; after a 404, again in 6 hours. */
+        const val NEWS_MIN_MS = 60_000L
+        const val NEWS_GONE_MS = 6 * HOUR_MS
         const val BYPASS_LOCKED_MESSAGE =
             "Обходы нужны только когда интернет работает по белым спискам (открываются ya.ru и vk.com, а google.com — нет). " +
                 "Сейчас интернет обычный — выберите сервер во вкладке «Страны»"

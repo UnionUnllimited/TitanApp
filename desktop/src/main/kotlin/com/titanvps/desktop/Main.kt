@@ -91,6 +91,8 @@ fun main(args: Array<String>) {
             shown++
             // Opened again after a while (as Android and iPhone on coming back): its days and GB as they are now.
             state.refreshIfStale(30 * 60_000L)
+            // «Новости» too (at most once a minute; usually a 304).
+            state.refreshNews()
         }
         androidx.compose.runtime.LaunchedEffect(Unit) { instance.onShow { show() } }
         val quit = {
@@ -105,6 +107,8 @@ fun main(args: Array<String>) {
             state.notifier = tray::notify
             onDispose { tray.dispose() }
         }
+        // In the tray or minimized: a new post comes as a balloon, and nothing is marked read.
+        LaunchedEffect(visible, windowState.isMinimized) { state.windowShown = visible && !windowState.isMinimized }
         val connected = state.vpn is VpnState.Connected
         val serverName = state.selected?.let { ServerGroups.splitFlag(it.name).second }
         LaunchedEffect(connected, serverName) {
