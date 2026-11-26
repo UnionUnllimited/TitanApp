@@ -2059,7 +2059,9 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                     fd.isVisible = true
                     val name = fd.file
                     if (name != null && name.endsWith(".exe", true)) {
-                        state.pickApp(AppRules.forProgram(name, fd.directory?.let { AppRules.canonical(java.io.File(it, name)) }))
+                        // As on disk, letter case included: the cores compare names and paths case-sensitively.
+                        val path = fd.directory?.let { AppRules.canonical(java.io.File(it, name)) }
+                        state.pickApp(AppRules.forProgram(path?.let(AppRules::fileName) ?: name, path))
                     }
                 }, Modifier.width(200.dp), icon = Icons.Default.Add, height = 42.dp)
                 SecondaryButton("Добавить папку", {

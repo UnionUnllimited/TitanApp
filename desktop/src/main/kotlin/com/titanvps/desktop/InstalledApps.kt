@@ -50,9 +50,21 @@ object InstalledApps {
     /** Every installed program found, by name. */
     fun list(): List<App> {
         if (!isWindows) return emptyList()
-        val shortcuts = runCatching { parseShortcuts(readShortcuts()) }.getOrDefault(emptyList())
-        val registry = runCatching { readUninstall() }.getOrDefault(emptyList())
+        val shortcuts = runCatching { parseShortcuts(readShortcuts()) }.getOrDefault(emptyList()).mapNotNull(::onDisk)
+        val registry = runCatching { readUninstall() }.getOrDefault(emptyList()).mapNotNull(::onDisk)
         return merge(shortcuts, registry)
+    }
+
+    /**
+     * [app] with its paths as they are on disk, letter case included (a shortcut or the registry
+     * may spell them otherwise; sing-box's names and xray's paths are compared case-sensitively);
+     * a path that isn't there any more is dropped, and with neither left the program too.
+     */
+    private fun onDisk(app: App): App? {
+        val exe = app.exe?.let(::File)?.takeIf { it.isFile }?.let { AppRules.exe(AppRules.canonical(it))?.entry }
+        val folder = app.folder?.let(::File)?.takeIf { it.isDirectory }?.let { AppRules.folder(AppRules.canonical(it))?.entry }
+        if (exe == null && folder == null) return null
+        return app.copy(exe = exe, folder = folder)
     }
 
     private fun readShortcuts(): String {
