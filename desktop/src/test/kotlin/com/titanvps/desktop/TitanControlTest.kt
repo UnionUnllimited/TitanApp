@@ -35,19 +35,19 @@ class TitanControlTest {
     fun aHeaderThatIsNotOursFallsBackToTheSubscriptionsHost() {
         for (bad in listOf(
             "http://sub1.example.com/titan/v1/config",
-            "https://evil.example.net/titan/v1/config",
-            "https://sub1.example.com.evil.example.net/titan/v1/config",
-            "https://evil.example.net/sub1.example.com/titan/v1/config",
+            "https://evil.example.org/titan/v1/config",
+            "https://sub1.example.com.evil.example.org/titan/v1/config",
+            "https://evil.example.org/sub1.example.com/titan/v1/config",
             "https://user:pass@sub1.example.com/titan/v1/config",
             "https://user@sub1.example.com/titan/v1/config",
-            "https://sub1.example.com@evil.example.net/titan/v1/config",
+            "https://sub1.example.com@evil.example.org/titan/v1/config",
             // Read as two different hosts by different parsers.
-            "https://evil.example.net\\@sub1.example.com/titan/v1/config",
-            "https://sub1.example.com\\@evil.example.net/titan/v1/config",
+            "https://evil.example.org\\@sub1.example.com/titan/v1/config",
+            "https://sub1.example.com\\@evil.example.org/titan/v1/config",
             "https://sub1.example.com\\titan\\v1\\config",
-            "https://evil.example.net#@sub1.example.com/titan/v1/config",
+            "https://evil.example.org#@sub1.example.com/titan/v1/config",
             "https://sub1.example.com/titan/v1/config#x",
-            "https://evil.example.net%2F@sub1.example.com/titan/v1/config",
+            "https://evil.example.org%2F@sub1.example.com/titan/v1/config",
             "https://sub1.example.com/titan%2Fv1/config",
             "https://sub1.example.com/titan%5cv1/config",
             "https://sub1.example.com./titan/v1/config",
@@ -83,10 +83,10 @@ class TitanControlTest {
     @Test
     fun nothingWhenNeitherIsOurs() {
         assertNull(TitanControl.newsUrl(null, null, hosts))
-        assertNull(TitanControl.newsUrl(null, "https://evil.example.net/AbCd", hosts))
+        assertNull(TitanControl.newsUrl(null, "https://evil.example.org/AbCd", hosts))
         assertNull(TitanControl.newsUrl(null, "https://user@sub1.example.com/AbCd", hosts))
-        assertNull(TitanControl.newsUrl(null, "https://evil.example.net\\@sub1.example.com/AbCd", hosts))
-        assertNull(TitanControl.newsUrl("https://evil.example.net/titan/v1/config", "http://sub1.example.com/AbCd", hosts))
+        assertNull(TitanControl.newsUrl(null, "https://evil.example.org\\@sub1.example.com/AbCd", hosts))
+        assertNull(TitanControl.newsUrl("https://evil.example.org/titan/v1/config", "http://sub1.example.com/AbCd", hosts))
         assertNull(TitanControl.newsUrl(null, sub, emptySet()))
     }
 }
