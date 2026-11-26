@@ -438,10 +438,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val newsLoadingMore = news.loadingMore
     val newsFailed = news.failed
 
-    /** Posts that were unread while Новости was open: «Новое» until it closes. */
+    /** Posts that were unread while Новости was on screen: «Новое» until it closes. */
     private val _newsFresh = MutableStateFlow<Set<String>>(emptySet())
     val newsFresh: StateFlow<Set<String>> = _newsFresh.asStateFlow()
-    private var newsOpen: Job? = null
 
     /** onStart and every 15 minutes on screen: at most once a minute. */
     fun refreshNews() {
@@ -458,24 +457,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Новости on screen: asked at once; what is or comes in unread is seen and keeps its chip. */
+    /** Новости opened: asked at once. */
     fun openNews() {
-        newsOpen?.cancel()
-        newsOpen = viewModelScope.launch {
-            launch { news.refresh(force = true) }
-            news.feed.collect { feed ->
-                val unread = com.titanvps.app.data.News.unread(feed.items, feed.seenAt)
-                if (unread.isEmpty()) return@collect
-                _newsFresh.value = _newsFresh.value + unread.map { it.id }
-                news.markSeen()
-            }
+        viewModelScope.launch { news.refresh(force = true) }
+    }
+
+    /**
+     * While Новости is seen (NewsScreen runs it only while the app is started): what is or comes
+     * in unread is seen and keeps its chip. Left open behind another app, a post that comes
+     * meanwhile stays unread, with its dot and its notification, until the user is back.
+     */
+    suspend fun watchNewsSeen() {
+        news.feed.collect { feed ->
+            val unread = com.titanvps.app.data.News.unread(feed.items, feed.seenAt)
+            if (unread.isEmpty()) return@collect
+            _newsFresh.value = _newsFresh.value + unread.map { it.id }
+            news.markSeen()
         }
     }
 
     /** Новости closed: the chips and the older pages go. */
     fun closeNews() {
-        newsOpen?.cancel()
-        newsOpen = null
         _newsFresh.value = emptySet()
         news.dropOlder()
     }

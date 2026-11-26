@@ -48,6 +48,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.titanvps.app.BuildConfig
 import com.titanvps.app.data.Fmt
 import com.titanvps.app.data.NewsAction
@@ -90,10 +93,16 @@ internal fun NewsScreen(
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
     val post = openId?.let { id -> feed.all.firstOrNull { it.id == id } }
 
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(Unit) {
         viewModel.openNews()
         // Turned, not closed: the chips stay.
         onDispose { if (activity?.isChangingConfigurations != true) viewModel.closeNews() }
+    }
+    // Read only while it is seen: left open behind another app, what the hourly poll or a
+    // subscription fetch brings meanwhile stays new (the dot, its notification) until the app is back.
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.watchNewsSeen() }
     }
     // Taken down while it was open: back to the list.
     LaunchedEffect(openId, post) { if (openId != null && post == null) openId = null }
