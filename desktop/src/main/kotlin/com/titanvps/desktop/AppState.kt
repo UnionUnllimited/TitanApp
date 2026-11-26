@@ -61,8 +61,15 @@ class AppState {
     /** "exclude" (the picked programs bypass the VPN) or "only" (just they go through it). */
     var appsMode by mutableStateOf("exclude"); private set
     var vpnApps by mutableStateOf<Set<String>>(emptySet()); private set
-    /** The programs picked for the current [appsMode]. */
-    val pickedApps: Set<String> get() = if (appsMode == "only") vpnApps else excludedApps
+    /**
+     * «Только выбранные» in effect: TUN only. The system proxy takes the exclusion list (xray
+     * sees only the programs that use the proxy, so it can't send everything else direct).
+     */
+    val appsOnly: Boolean get() = mode == "tun" && appsMode == "only"
+    /** The programs picked for what is in effect now ([appsOnly]). */
+    val pickedApps: Set<String> get() = if (appsOnly) vpnApps else excludedApps
+    /** What the running connection took from «Раздельное туннелирование» (null: none yet). */
+    private var appliedSplit: AppSplit? = null
     var autoConnect by mutableStateOf(false); private set
     var autostart by mutableStateOf(false); private set
     /** Hidden diagnostics screen unlocked by its code (TechMode.kt). */
@@ -413,10 +420,10 @@ class AppState {
         if (vpnOn) connect()
     }
 
-    /** Picks or unpicks a program for the current [appsMode]. */
-    fun setAppPicked(exe: String, picked: Boolean) {
-        fun Set<String>.with() = if (picked) this + exe else filterNot { it.equals(exe, true) }.toSet()
-        if (appsMode == "only") vpnApps = vpnApps.with() else excludedApps = excludedApps.with()
+    /** Picks or unpicks a program ([AppRule] entry) for what is in effect now ([appsOnly]). */
+    fun setAppPicked(entry: String, picked: Boolean) {
+        fun Set<String>.with() = filterNot { it.equals(entry, true) }.toSet().let { if (picked) it + entry else it }
+        if (appsOnly) vpnApps = vpnApps.with() else excludedApps = excludedApps.with()
         scope.launch(Dispatchers.IO) { persist() }
     }
 
@@ -425,9 +432,13 @@ class AppState {
         scope.launch(Dispatchers.IO) { persist() }
     }
 
-    /** Applies the exclusion list (TUN restarts with it). */
+    /**
+     * Applies «Раздельное туннелирование» as the page is left: a reconnect (a short drop: the
+     * cores, and sing-box in TUN, start again with the lists), in either mode, only if what
+     * the connection took has changed.
+     */
     fun applyExclusions() {
-        if (vpnOn && mode == "tun") connect()
+        if (vpnOn && AppSplit.of(mode == "tun", appsMode, excludedApps, vpnApps) != appliedSplit) connect()
     }
 
     /** Restart as administrator for TUN; on refusal fall back to the system proxy. */
@@ -541,6 +552,7 @@ class AppState {
         // Fixed for this connect: another mode picked meanwhile starts a new one.
         val useTun = mode == "tun"
         val split = AppSplit.of(useTun, appsMode, excludedApps, vpnApps)
+        appliedSplit = split
         val gen = conn.next()
         revives = 0
         resetCheck()

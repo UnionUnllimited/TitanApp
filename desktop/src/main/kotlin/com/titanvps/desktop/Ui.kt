@@ -1852,15 +1852,14 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
                 fontSize = 12.sp, color = c.secondary, lineHeight = 16.sp,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
             )
-            if (state.mode == "tun") {
-                RowDivider(0.dp)
-                SettingsRow(
-                    Icons.Default.CallSplit, Brand, "Раздельное туннелирование",
-                    (if (state.appsMode == "only") "Только выбранные программы через VPN" else "Выбранные программы мимо VPN") +
-                        if (state.pickedApps.isNotEmpty()) " · ${state.pickedApps.size}" else "",
-                    chevron = true, onClick = { showApps = true },
-                )
-            }
+            // In both modes: in the system proxy the exclusions work for the programs that use it.
+            RowDivider(0.dp)
+            SettingsRow(
+                Icons.Default.CallSplit, Brand, "Раздельное туннелирование",
+                (if (state.appsOnly) "Только выбранные программы через VPN" else "Выбранные программы мимо VPN") +
+                    if (state.pickedApps.isNotEmpty()) " · ${state.pickedApps.size}" else "",
+                chevron = true, onClick = { showApps = true },
+            )
         }
 
         SectionTitle("Приложение")
@@ -2005,7 +2004,10 @@ private fun AboutDialog(state: AppState, onDismiss: () -> Unit) {
     }
 }
 
-/** TUN mode: programs that bypass the VPN, or the only ones that use it; running ones + any .exe picked by hand. */
+/**
+ * Programs that bypass the VPN, or (TUN) the only ones that use it; running ones + any .exe
+ * picked by hand. In the system proxy: the exclusions only, for the programs that use it.
+ */
 @Composable
 private fun AppsPage(state: AppState, onBack: () -> Unit) {
     val c = Palette.colors
@@ -2013,7 +2015,8 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     LaunchedEffect(Unit) { apps = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunningApps.list() } }
     val excluded = state.pickedApps
-    val only = state.appsMode == "only"
+    val tun = state.mode == "tun"
+    val only = state.appsOnly
     // Picked ones first (also those not running now), then the running ones.
     val rows = (excluded.sortedBy { it.lowercase() }.map { e -> apps.firstOrNull { it.exe.equals(e, true) } ?: RunningApps.App(e, "") } +
         apps.filter { a -> excluded.none { it.equals(a.exe, true) } })
@@ -2025,17 +2028,27 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                 Spacer(Modifier.width(12.dp))
                 Text("Раздельное туннелирование", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
-            SegmentedTabs(
-                listOf("Все, кроме выбранных" to Icons.Default.CallSplit, "Только выбранные" to Icons.Default.AppRegistration),
-                if (only) 1 else 0,
-                { state.changeAppsMode(if (it == 1) "only" else "exclude") },
-            )
+            if (tun) {
+                SegmentedTabs(
+                    listOf("Все, кроме выбранных" to Icons.Default.CallSplit, "Только выбранные" to Icons.Default.AppRegistration),
+                    if (only) 1 else 0,
+                    { state.changeAppsMode(if (it == 1) "only" else "exclude") },
+                )
+            } else {
+                ProxyAppsBanner(state)
+            }
             Text(
                 (if (only) "Через VPN идут только отмеченные программы. Остальные — напрямую, мимо VPN."
                 else "Отмеченные программы идут в интернет напрямую, мимо VPN. Остальные — через VPN.") +
                     " Изменения применятся при выходе с этой страницы.",
                 fontSize = 12.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp),
             )
+            if (only && excluded.isEmpty()) {
+                Text(
+                    "Не отмечена ни одна программа — через VPN сейчас не идёт ничего.",
+                    fontSize = 12.sp, color = Red, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 SearchField(query, { query = it }, Modifier.weight(1f))
                 SecondaryButton("Добавить .exe", {
@@ -2065,5 +2078,39 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/**
+ * System proxy: what the list can do there, honestly. Only programs that send their traffic to
+ * the system proxy reach xray (whose process rule sends the picked ones direct); the rest go
+ * direct anyway. «Весь компьютер» takes every program, and «Только выбранные» is there.
+ */
+@Composable
+private fun ProxyAppsBanner(state: AppState) {
+    val c = Palette.colors
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Orange.copy(alpha = 0.12f)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            Icon(Icons.Default.Info, null, Modifier.size(20.dp), tint = Orange)
+            Spacer(Modifier.width(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "В режиме «Системный прокси» список действует только для программ, которые сами используют " +
+                        "системный прокси: браузеров, Telegram, Discord и похожих. Игры, торрент-клиенты и многие " +
+                        "лаунчеры его не используют — они и так идут напрямую, мимо VPN. Чтобы выбирать любые " +
+                        "программы, включите «Весь компьютер».",
+                    fontSize = 13.sp, lineHeight = 18.sp,
+                )
+                Text(
+                    "«Только выбранные» — через VPN идут лишь отмеченные программы — работает в режиме «Весь компьютер»" +
+                        if (state.appsMode == "only") ": там он и выбран, а здесь действует список программ мимо VPN." else ".",
+                    fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary,
+                )
+            }
+        }
+        SecondaryButton("Включить «Весь компьютер»", { state.changeMode("tun") }, icon = Icons.Default.Computer, tint = Orange, height = 40.dp)
     }
 }
