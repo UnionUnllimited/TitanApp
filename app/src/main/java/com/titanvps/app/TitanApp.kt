@@ -13,6 +13,7 @@ import android.service.quicksettings.TileService
 import androidx.core.content.ContextCompat
 import com.titanvps.app.data.AppSettings
 import com.titanvps.app.data.NetworkMonitor
+import com.titanvps.app.data.NewsRepository
 import com.titanvps.app.data.ServerGroups
 import com.titanvps.app.data.SubscriptionRepository
 import com.titanvps.app.reminders.Reminders
@@ -39,6 +40,9 @@ class TitanApp : Application() {
 
     lateinit var network: NetworkMonitor
         private set
+
+    /** «Новости» (main process only: read on first use, not in ":ping"). */
+    val news: NewsRepository by lazy { NewsRepository(this) { repository.subscription.value } }
 
     /** Directory with geoip.dat / geosite.dat for Xray routing rules. */
     val assetDir: String get() = File(filesDir, "xray").absolutePath
