@@ -108,6 +108,13 @@ object News {
     private const val MAX_CURSOR = 64
     private const val MAX_ETAG = 256
 
+    /**
+     * The latest `at` read (2100-01-01): no post is published later. One in milliseconds (a broken
+     * server) would move seenAt and notifiedAt past every real post for good, as they never go
+     * back; one past java.time's range would throw while Новости draws its date.
+     */
+    private const val MAX_AT = 4_102_444_800L
+
     /** A key twice in an object: the last one, as other JSON readers do, not the whole page refused. */
     private val lenient = JSONParserConfiguration().withOverwriteDuplicateKey(true)
 
@@ -127,11 +134,11 @@ object News {
         return Page(items, next)
     }
 
-    /** null: no string id, whole-number at or string title. */
+    /** null: no string id, whole-number at (a time a post can have) or string title. */
     internal fun item(o: JSONObject?): NewsItem? {
         o ?: return null
         val id = (o.opt("id") as? String)?.takeIf { it.isNotBlank() && it.length <= MAX_ID } ?: return null
-        val at = wholeNumber(o.opt("at"))?.takeIf { it > 0 } ?: return null
+        val at = wholeNumber(o.opt("at"))?.takeIf { it in 1..MAX_AT } ?: return null
         // One line, whatever the panel sent.
         val title = (o.opt("title") as? String)?.replace(Regex("\\s*[\\r\\n]+\\s*"), " ")?.trim()
             ?.takeIf { it.isNotEmpty() } ?: return null

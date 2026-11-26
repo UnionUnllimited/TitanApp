@@ -132,6 +132,20 @@ class NewsTest {
     }
 
     @Test
+    fun aPostTimeBeyondAnyPublishingIsBad() {
+        // Milliseconds or garbage: seenAt and notifiedAt never go back, so one such post would
+        // keep every real one from being new for good; and drawing its date would throw.
+        assertThrows(java.time.DateTimeException::class.java) { Fmt.postDate(Long.MAX_VALUE) }
+        val page = News.parse(
+            """{"version":1,"items":[{"id":"1","at":1795000000000,"title":"T"},{"id":"2","at":9223372036854775807,"title":"T"},""" +
+                """{"id":"3","at":4102444800,"title":"1 января 2100 года"}]}""",
+        )!!
+        assertEquals(listOf("3"), page.items.map { it.id })
+        Fmt.postDate(page.items.single().at)
+        assertEquals(4_102_444_800L, News.seen(page.items, 0))
+    }
+
+    @Test
     fun titleOnOneLineTextAsSent() {
         val item = News.parse(
             """{"version":1,"items":[{"id":"1","at":10,"title":" Две\nстроки ","text":"Раз\r\n\r\nдва **не жирный** https://example.com\n\n"}]}""",
