@@ -149,7 +149,8 @@ object RuPrograms {
             // Its versions side by side: the folder of them all (…\1cv8\), not one version's.
             anchor = rx("""\\1cv8[^\\]*\\"""),
             anchorOptional = true,
-            shortcut = rx("^1[cс]:(предприятие|enterprise)"),
+            // A file name can't have «:»: the Start menu's is «1С Предприятие».
+            shortcut = rx("^1[cс][:：]? ?(предприятие|enterprise)"),
             exes = ONE_C_EXES,
         ),
         Program(

@@ -178,6 +178,18 @@ class RuProgramsTest {
     }
 
     @Test
+    fun oneCByItsShortcutWhoseNameHasNoColon() {
+        // A file name can't have «:»: the Start menu says «1С Предприятие», whatever the program calls itself.
+        val launcher = "D:\\Apps\\1cv8\\common\\1cestart.exe"
+        for (name in listOf("1С Предприятие", "1С Предприятие (x86-64)", "1C Enterprise", "1С Предприятие 8.3")) {
+            val found = resolve(shortcuts = listOf(app(name, "D:\\Apps\\1cv8\\common\\", launcher))).single()
+            assertEquals(name, listOf("D:\\Apps\\1cv8\\"), found.entries)
+        }
+        // Another file under that name: no.
+        assertTrue(resolve(shortcuts = listOf(app("1С Предприятие", "D:\\Apps\\Other\\", "D:\\Apps\\Other\\start.exe"))).isEmpty())
+    }
+
+    @Test
     fun pluginsAreTheirOwnFoldersNeverTheVendors() {
         // Crypto Pro's folder also holds CSP and its VPN client: the plug-in's folder only.
         val crypto = "C:\\Program Files (x86)\\Crypto Pro\\CAdES Browser Plug-in\\"
