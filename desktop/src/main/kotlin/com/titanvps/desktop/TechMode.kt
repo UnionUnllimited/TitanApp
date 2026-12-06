@@ -128,6 +128,16 @@ object TechMode {
         else -> "${e.javaClass.simpleName}: ${e.message.orEmpty()}".trimEnd(' ', ':')
     }
 
+    /**
+     * «Российские приложения без VPN» in one line for support: on or off, the Russian programs
+     * found on this PC (their ids, never paths) and how many of them bypass the VPN now
+     * ([only]: «Только выбранные», where the preset doesn't apply).
+     */
+    fun ruProgramsLine(exclusions: Exclusions, found: List<RuPrograms.Found>, only: Boolean): String =
+        (if (exclusions.ruBypass) "включено" else "выключено") +
+            " · найдено ${found.size}" + (if (found.isEmpty()) "" else " (${found.joinToString { it.id }})") +
+            if (only) " · не действует: «Только выбранные»" else " · мимо VPN ${found.count(exclusions::isOn)}"
+
     /** "HTTP 200 · 123 мс" or the error; [proxyPort] 0 = directly. */
     fun probe(url: String, proxyPort: Int): String {
         val start = System.nanoTime()
@@ -361,6 +371,9 @@ private fun deviceRows(state: AppState): List<Pair<String, String>> {
         "VPN" to vpn,
         "Режим" to (if (state.mode == "tun") "Весь компьютер (TUN)" else "Системный прокси") +
             " · права администратора: ${if (Admin.isAdmin) "да" else "нет"}",
+        "Российские приложения" to TechMode.ruProgramsLine(
+            Exclusions(state.excludedApps, state.ruAppsBypass, state.ruAppsOff), state.ruFound, state.appsOnly,
+        ),
         "Сервер" to (server?.name ?: "не выбран"),
         "Протокол / адрес" to when {
             server == null -> "—"

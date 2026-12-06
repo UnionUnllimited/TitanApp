@@ -69,6 +69,16 @@ class ExclusionsTest {
         assertEquals(own, e.withPreset(false, found).effective(found))
     }
 
+    @Test
+    fun technicalModeSaysThePresetInOneLineWithoutPaths() {
+        assertEquals("включено · найдено 2 (yandex-browser, 1c) · мимо VPN 1", TechMode.ruProgramsLine(Exclusions(own, ruOff = setOf("1c")), found, only = false))
+        assertEquals("выключено · найдено 0 · мимо VPN 0", TechMode.ruProgramsLine(Exclusions(own, ruBypass = false), emptyList(), only = false))
+        assertEquals(
+            "включено · найдено 2 (yandex-browser, 1c) · не действует: «Только выбранные»",
+            TechMode.ruProgramsLine(Exclusions(own), found, only = true),
+        )
+    }
+
     // ------------------------------------------------------------ state.json
 
     @Test
