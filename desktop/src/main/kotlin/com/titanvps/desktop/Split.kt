@@ -335,7 +335,7 @@ object AppRows {
             is AppRule.Name -> AppRow(key, rule.entry, entry = e, pick = rule, detail = "По имени файла")
             is AppRule.Exe -> AppRow(key, AppRules.fileName(rule.entry), rule.entry, exe = rule.entry, pick = rule, entry = e, detail = rule.entry)
             is AppRule.Folder -> AppRow(key, AppRules.fileName(rule.entry), rule.entry, folder = rule.entry, pick = rule, entry = e, detail = "Вся папка: ${rule.entry}")
-            null -> AppRow(key, e, entry = e, detail = "Не программа и не папка — снимите отметку")
+            null -> AppRow(key, e, entry = e, detail = "Не приложение и не папка — выключите")
         }
     }
 

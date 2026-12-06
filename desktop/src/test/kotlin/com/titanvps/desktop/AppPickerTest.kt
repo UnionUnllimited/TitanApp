@@ -186,7 +186,7 @@ class AppPickerTest {
         val rows = AppRows.build(installed, listOf(browser), entries)
         val own = rows.filter { it.entry != null }
         assertEquals(listOf("game.exe", "Tool", "x.exe", "relative\\x.exe"), own.map { it.title })
-        assertEquals(listOf("По имени файла", "Вся папка: D:\\Portable\\Tool\\", "D:\\Portable\\x.exe", "Не программа и не папка — снимите отметку"), own.map { it.detail })
+        assertEquals(listOf("По имени файла", "Вся папка: D:\\Portable\\Tool\\", "D:\\Portable\\x.exe", "Не приложение и не папка — выключите"), own.map { it.detail })
         // Steam's folder, Telegram by name and a file of the browser: their programs' rows, switched on.
         assertTrue(rows.single { it.title == "Steam" }.isPicked(entries))
         assertTrue(rows.single { it.title == "Telegram Desktop" }.isPicked(entries))

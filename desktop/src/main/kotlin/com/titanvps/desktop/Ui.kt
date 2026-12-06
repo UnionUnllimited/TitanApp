@@ -1014,7 +1014,7 @@ private fun ErrorLine(error: VpnState.Error) {
 private fun NothingThroughVpnLine(state: AppState) {
     if (state.vpn !is VpnState.Connected || !state.appsOnly || state.pickedApps.isNotEmpty()) return
     Text(
-        "Через VPN не идёт ни одна программа: в «Только выбранные» ничего не отмечено",
+        "Через VPN не идёт ни одно приложение: в «Только выбранные» ничего не включено",
         fontSize = 12.sp, color = Orange, textAlign = TextAlign.Center,
     )
 }
@@ -1917,7 +1917,9 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
             // In both modes: in the system proxy the exclusions work for the programs that use it.
             RowDivider(0.dp)
             SettingsRow(
-                Icons.Default.CallSplit, Violet, "Раздельное туннелирование", "Какие приложения идут мимо VPN",
+                Icons.Default.CallSplit, Violet, "Раздельное туннелирование",
+                // Android's line; «Только выбранные» (Windows only) turns it the other way round.
+                if (state.appsOnly) "Через VPN идут только выбранные приложения" else "Какие приложения идут мимо VPN",
                 chevron = true, onClick = { showApps = true },
             )
         }
@@ -2114,17 +2116,18 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                 item(key = "intro") {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            (if (only) "Через VPN идут только включённые программы, все остальные — напрямую, мимо VPN."
-                            else "Включённые программы ходят в интернет напрямую, мимо VPN, и не видят его. Это нужно для банков, " +
+                            (if (only) "Через VPN идут только включённые приложения, все остальные — напрямую, мимо VPN."
+                            // Android's text word for word.
+                            else "Включённые приложения ходят в интернет напрямую, мимо VPN, и не видят его. Это нужно для банков, " +
                                 "маркетплейсов и Госуслуг: с VPN они часто не открываются, просят его выключить или блокируют оплату. " +
-                                "Остальные программы работают через VPN.") +
+                                "Остальные приложения работают через VPN.") +
                                 " Изменения применятся при выходе с этой страницы.",
                             fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp),
                         )
                         if (!tun) ProxyAppsNote(state)
                         if (only && picked.isEmpty()) {
                             Text(
-                                "Не включена ни одна программа — через VPN сейчас не идёт ничего.",
+                                "Не включено ни одно приложение — через VPN сейчас не идёт ничего.",
                                 fontSize = 12.sp, color = Red, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
                             )
                         }
@@ -2135,8 +2138,9 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                     TitanCard(Modifier.padding(top = 12.dp)) {
                         ToggleRow(
                             Icons.Default.AccountBalance, c.green, "Российские приложения без VPN",
-                            "Включает все сразу: программы Яндекса, VK, MAX, 1С, СБИС, плагины Госуслуг и электронной подписи. " +
-                                "Любую из них можно выключить ниже.",
+                            // Android's, with what the preset takes on a PC (RuPrograms).
+                            "Включает все сразу: Яндекс, VK, MAX, 1С, СБИС, плагины Госуслуг и электронной подписи. " +
+                                "Любое из них можно выключить ниже.",
                             state.ruAppsBypass, state::changeRuAppsBypass,
                         )
                     }
@@ -2147,16 +2151,16 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                         Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             Spinner(18.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text("Ищем установленные программы…", fontSize = 13.sp, color = c.secondary)
+                            Text("Ищем установленные приложения…", fontSize = 13.sp, color = c.secondary)
                         }
                     }
                 } else {
                     itemsIndexed(list, key = { _, row -> row.key }) { i, row ->
-                        AppRowView(state, row, isOn(row), first = i == 0, last = i == list.lastIndex, russian = !only)
+                        AppRowView(state, row, isOn(row), first = i == 0, last = i == list.lastIndex)
                     }
                     if (list.isEmpty()) item(key = "empty") {
                         Text(
-                            if (query.isBlank()) "Установленные программы не найдены" else "Ничего не нашлось",
+                            if (query.isBlank()) "Установленные приложения не найдены" else "Ничего не нашлось",
                             fontSize = 13.sp, color = c.secondary, modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), textAlign = TextAlign.Center,
                         )
                     }
@@ -2166,7 +2170,7 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                         TitanCard(Modifier.padding(top = 14.dp)) {
                             ToggleRow(
                                 Icons.Default.AppRegistration, Orange, "Только выбранные",
-                                "Наоборот: через VPN идут только включённые в списке программы, все остальные — напрямую",
+                                "Наоборот: через VPN идут только включённые в списке приложения, все остальные — напрямую",
                                 state.appsMode == "only",
                             ) { state.changeAppsMode(if (it) "only" else "exclude") }
                         }
@@ -2179,12 +2183,12 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
 
 /**
  * One program as on Android: its icon, its name, «российское приложение» under one of the
- * preset's ([russian]: the preset applies), the switch. In one card with the rows next to it
+ * preset's (in «Только выбранные» too), the switch. In one card with the rows next to it
  * ([first], [last]). An entry of the user's own shows its path; one picked by a name other
  * programs have too says so, with «Вся папка» where its folder is known.
  */
 @Composable
-private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean, last: Boolean, russian: Boolean) {
+private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean, last: Boolean) {
     val c = Palette.colors
     val top = if (first) 20.dp else 0.dp
     val bottom = if (last) 20.dp else 0.dp
@@ -2199,7 +2203,7 @@ private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean
             // Lines of 14 sp under the name (not the theme's 24): the rows stay even, a wrapped caption compact.
             Column(Modifier.weight(1f)) {
                 Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (row.ru != null && russian) Text("российское приложение", fontSize = 11.sp, lineHeight = 14.sp, color = c.secondary)
+                if (row.ru != null) Text("российское приложение", fontSize = 11.sp, lineHeight = 14.sp, color = c.secondary)
                 row.detail?.let { Text(it, fontSize = 11.sp, lineHeight = 14.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 if (generic != null) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, lineHeight = 14.sp, color = Orange)
                 // Under the hint, not by the switch: there it squeezed the name out in a narrow window.
@@ -2237,7 +2241,7 @@ private fun AppIconView(path: String?, on: Boolean) {
 private fun AddProgramButtons(state: AppState) {
     Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            "Нет программы в списке? Добавьте её файл или всю её папку — например, игру вместе с лаунчером.",
+            "Нет приложения в списке? Добавьте его файл или всю его папку — например, игру вместе с лаунчером.",
             fontSize = 12.sp, lineHeight = 16.sp, color = Palette.colors.secondary, modifier = Modifier.padding(horizontal = 6.dp),
         )
         val addProgram = {
@@ -2346,7 +2350,7 @@ private fun ProxyAppsNote(state: AppState) {
         Spacer(Modifier.width(6.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                "В режиме «Системный прокси» это действует на программы, которые сами используют системный прокси: " +
+                "В режиме «Системный прокси» это действует на приложения, которые сами используют системный прокси: " +
                     "браузеры, Telegram, Discord. Остальные и так идут мимо VPN." +
                     if (state.appsMode == "only") " «Только выбранные» работает в режиме «Весь компьютер»." else "",
                 fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary,

@@ -550,7 +550,7 @@ class AppState {
     }
 
     private fun sayFolderTakesIt(folder: String) =
-        showToast("Её берёт отмеченная папка $folder — снимите отметку с папки", Toast.Kind.WARNING)
+        showToast("Это приложение входит во включённую папку $folder — выключите папку", Toast.Kind.WARNING)
 
     /**
      * Reads Windows' lists of programs (seconds: PowerShell for the Start menu) and looks for
