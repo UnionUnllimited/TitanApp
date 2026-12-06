@@ -1964,7 +1964,7 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
     if (about) AboutDialog(state) { about = false }
     if (confirmReset) TitanDialog(
         { confirmReset = false }, "Сбросить настройки?",
-        "Тема, избранное, автоподключение и выбранный сервер вернутся к исходным. Ключ останется.",
+        "Тема, исключения приложений, избранное, автоподключение и выбранный сервер вернутся к исходным. Ключ останется.",
         icon = Icons.Default.RestartAlt, iconColor = Orange,
         buttons = {
             PrimaryButton("Сбросить", { confirmReset = false; state.resetSettings() }, height = 48.dp)

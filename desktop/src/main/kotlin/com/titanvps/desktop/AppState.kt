@@ -413,7 +413,17 @@ class AppState {
         theme = "system"
         favorites = emptySet()
         autoConnect = false
+        // «Исключения приложений» as Android's reset leaves them: none of the user's own, the
+        // preset on with nothing switched off; and «Только выбранные» (Windows only) off.
+        val defaults = Exclusions(emptySet())
+        excludedApps = defaults.excluded
+        ruAppsBypass = defaults.ruBypass
+        ruAppsOff = defaults.ruOff
+        vpnApps = emptySet()
+        appsMode = "exclude"
         subscription?.servers?.firstOrNull()?.let { select(it.id) }
+        // Connected: the lists apply now (a reconnect if they changed), as Android restarts its VPN.
+        splitApply.changed()
         scope.launch(Dispatchers.IO) { persist() }
         showToast("Настройки сброшены", Toast.Kind.SUCCESS)
     }
