@@ -1850,7 +1850,7 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
     var about by remember { mutableStateOf(false) }
     var showApps by remember { mutableStateOf(false) }
     var showTech by remember { mutableStateOf(false) }
-    if (showApps) { AppsPage(state) { showApps = false; state.applyExclusions() }; return }
+    if (showApps) { AppsPage(state) { showApps = false }; return }
     if (showTech) { TechModePage(state) { showTech = false }; return }
     Page {
         PageTitle("Настройки")
@@ -2085,8 +2085,9 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
     var scan by remember { mutableStateOf<InstalledApps.Scan?>(null) }
     var query by remember { mutableStateOf("") }
     DisposableEffect(Unit) {
-        state.appsPageOpen = true
-        onDispose { state.appsPageOpen = false }
+        state.openAppsPage()
+        // However it is left (Назад, another tab, a news balloon): what changed here applies.
+        onDispose { state.leaveAppsPage() }
     }
     LaunchedEffect(Unit) { scan = state.scanPrograms().await() }
     val tun = state.mode == "tun"

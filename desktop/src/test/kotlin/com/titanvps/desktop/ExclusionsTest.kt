@@ -70,6 +70,31 @@ class ExclusionsTest {
     }
 
     @Test
+    fun whatChangedAppliesAsThePageIsLeftHoweverButNotAsTheAppQuits() {
+        var applied = 0
+        val split = SplitApply { applied++ }
+        // A look at the programs found others, the page closed: at once.
+        split.changed()
+        assertEquals(1, applied)
+        // The page open: not yet, then as it is left, by «Назад» or by another tab alike.
+        split.pageOpened()
+        split.changed()
+        assertEquals(1, applied)
+        assertTrue(split.pageOpen)
+        split.pageLeft()
+        assertEquals(2, applied)
+        assertFalse(split.pageOpen)
+        split.pageLeft()
+        assertEquals(2, applied)
+        // Выйти with the page open, a look finishing on the way out: nothing reconnects.
+        split.pageOpened()
+        split.quit()
+        split.pageLeft()
+        split.changed()
+        assertEquals(2, applied)
+    }
+
+    @Test
     fun technicalModeSaysThePresetInOneLineWithoutPaths() {
         assertEquals("включено · найдено 2 (yandex-browser, 1c) · мимо VPN 1", TechMode.ruProgramsLine(Exclusions(own, ruOff = setOf("1c")), found, only = false))
         assertEquals("выключено · найдено 0 · мимо VPN 0", TechMode.ruProgramsLine(Exclusions(own, ruBypass = false), emptyList(), only = false))

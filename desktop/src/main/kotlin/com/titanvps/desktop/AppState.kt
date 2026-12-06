@@ -84,8 +84,8 @@ class AppState {
     val effectiveExcluded: Set<String> get() = exclusions.effective(ruFound)
     /** The look at Windows' lists under way ([scanPrograms]). */
     private var programScan: kotlinx.coroutines.Deferred<InstalledApps.Scan>? = null
-    /** «Исключения приложений» is open: what changes there applies as it is left. */
-    var appsPageOpen = false
+    /** «Исключения приложений» open or not: what changes there applies as it is left, however. */
+    private val splitApply = SplitApply(::applyExclusions)
     /** What the running connection took from «Раздельное туннелирование» (null: none yet). */
     private var appliedSplit: AppSplit? = null
     /** Titan VPS's own folders (the app's, the cores'): a folder with them in it can't be picked. */
@@ -569,18 +569,24 @@ class AppState {
             if (found != ruFound) {
                 ruFound = found
                 launch(Dispatchers.IO) { persist() }
-                if (!appsPageOpen) applyExclusions()
+                splitApply.changed()
             }
             scan
         }.also { programScan = it }
     }
 
+    /** «Исключения приложений» opened. */
+    fun openAppsPage() = splitApply.pageOpened()
+
+    /** «Исключения приложений» left, by «Назад» or not (another tab, a news balloon): what changed there applies. */
+    fun leaveAppsPage() = splitApply.pageLeft()
+
     /**
-     * Applies «Раздельное туннелирование» as the page is left: a reconnect (a short drop: the
-     * cores, and sing-box in TUN, start again with the lists), in either mode, only if what
-     * the connection took has changed.
+     * Applies «Раздельное туннелирование» ([splitApply]: as the page is left): a reconnect (a
+     * short drop: the cores, and sing-box in TUN, start again with the lists), in either mode,
+     * only if what the connection took has changed.
      */
-    fun applyExclusions() {
+    private fun applyExclusions() {
         if (vpnOn && AppSplit.of(mode == "tun", appsMode, effectiveExcluded, vpnApps) != appliedSplit) connect()
     }
 
@@ -1325,6 +1331,8 @@ class AppState {
      * connect or restart under way gives up, its step finished first.
      */
     fun shutdown() {
+        // A page left or a look at the programs finishing on the way out: no reconnect.
+        splitApply.quit()
         conn.next()
         conn.locked { stopAll() }
         // The ping core isn't the VPN's (TUN leaves xray.exe and the clients out, the system

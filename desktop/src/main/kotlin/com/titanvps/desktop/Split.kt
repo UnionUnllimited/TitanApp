@@ -233,6 +233,33 @@ data class Exclusions(val excluded: Set<String>, val ruBypass: Boolean = true, v
 }
 
 /**
+ * When what «Раздельное туннелирование» changed is applied ([apply]: a reconnect if the split
+ * changed). With «Исключения приложений» open, as it is left, however: «Назад», another tab of
+ * the sidebar, a news balloon (Android's page has only Назад); otherwise at once (a look at the
+ * programs that found others). Never once the app quits: a reconnect on the way out would start
+ * the cores and set the system proxy again.
+ */
+class SplitApply(private val apply: () -> Unit) {
+    var pageOpen = false; private set
+    @Volatile private var quitting = false
+
+    fun pageOpened() { pageOpen = true }
+
+    fun pageLeft() {
+        if (!pageOpen) return
+        pageOpen = false
+        changed()
+    }
+
+    /** Something the split depends on changed: applied now, or as the page is left. */
+    fun changed() {
+        if (!pageOpen && !quitting) apply()
+    }
+
+    fun quit() { quitting = true }
+}
+
+/**
  * A row of «Исключения приложений»: a Russian program of the preset ([ru]), an installed
  * program, or an entry of the user's own neither is ([entry]: added with «Добавить
  * программу» / «Добавить папку», or picked by name earlier). [exe] / [folder]: the program's
