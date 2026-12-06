@@ -23,6 +23,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -43,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -76,11 +78,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -90,6 +95,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -117,20 +123,26 @@ val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
 /**
  * A custom button: the hand cursor, shrinks a little while pressed, no ripple. [hovered]
- * and [pressed] are reported for the caller's own highlight.
+ * and [pressed] are reported for the caller's own highlight. [focusShape]: the button's
+ * shape, outlined while Tab has focused it (a click's focus, under the mouse, shows none).
  */
 fun Modifier.press(
     enabled: Boolean = true,
     scale: Float = 0.96f,
     onHover: ((Boolean) -> Unit)? = null,
+    focusShape: Shape? = null,
     onClick: () -> Unit,
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    var ring by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { ring = focused && !hovered }
     LaunchedEffect(hovered) { onHover?.invoke(hovered) }
     val s by animateFloatAsState(if (pressed && enabled) scale else 1f, spring(dampingRatio = 0.7f, stiffness = 700f))
     graphicsLayer { scaleX = s; scaleY = s; alpha = if (pressed && enabled) 0.88f else 1f }
+        .then(if (focusShape != null && ring && enabled) Modifier.border(2.dp, Brand, focusShape) else Modifier)
         .hoverable(interaction, enabled)
         .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
         .clickable(interaction, indication = null, enabled = enabled, onClick = onClick)
@@ -139,8 +151,29 @@ fun Modifier.press(
 /** A row in a card: highlighted under the mouse and while pressed, like a list row. */
 fun Modifier.rowClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
+    rowFeedback(interaction, enabled).clickable(interaction, indication = null, enabled = enabled, onClick = onClick)
+}
+
+/**
+ * A row with a switch: the whole row is the switch (its [TitanSwitch] only shows the state),
+ * so it is one stop for Tab and a switch for a screen reader; highlighted as [rowClick].
+ */
+fun Modifier.rowToggle(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    rowFeedback(interaction, enabled)
+        .toggleable(checked, interaction, indication = null, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+}
+
+/**
+ * Under the mouse and pressed: the row's background. Focused by Tab: a ring inside the row (a
+ * click focuses the row too, under the mouse: that shows no ring).
+ */
+private fun Modifier.rowFeedback(interaction: MutableInteractionSource, enabled: Boolean): Modifier = composed {
     val pressed by interaction.collectIsPressedAsState()
     val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    var ring by remember { mutableStateOf(false) }
+    LaunchedEffect(focused) { ring = focused && !hovered }
     val track = Palette.colors.track
     val bg by animateColorAsState(
         when {
@@ -152,9 +185,18 @@ fun Modifier.rowClick(enabled: Boolean = true, onClick: () -> Unit): Modifier = 
         tween(120),
     )
     background(bg)
+        .drawWithContent {
+            drawContent()
+            if (ring && enabled) {
+                val inset = 3.dp.toPx()
+                drawRoundRect(
+                    Brand, Offset(inset, inset), Size(size.width - 2 * inset, size.height - 2 * inset),
+                    CornerRadius(14.dp.toPx()), style = Stroke(2.dp.toPx()),
+                )
+            }
+        }
         .hoverable(interaction, enabled)
         .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
-        .clickable(interaction, indication = null, enabled = enabled, onClick = onClick)
 }
 
 // ------------------------------------------------------------------ buttons
@@ -215,7 +257,7 @@ fun SecondaryButton(
         modifier.fillMaxWidth().heightIn(min = height).clip(shape)
             .background(tint.copy(alpha = if (hovered && enabled) 0.18f else 0.12f))
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
-            .press(enabled, 0.97f, onHover = { hovered = it }, onClick = onClick)
+            .press(enabled, 0.97f, onHover = { hovered = it }, focusShape = shape, onClick = onClick)
             .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -241,7 +283,7 @@ fun CircleIconButton(
     Box(
         modifier.size(size).clip(CircleShape)
             .background(tint.copy(alpha = if (hovered && enabled) 0.2f else 0.12f))
-            .press(enabled && !spinning, 0.9f, onHover = { hovered = it }, onClick = onClick),
+            .press(enabled && !spinning, 0.9f, onHover = { hovered = it }, focusShape = CircleShape, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         SpinningIcon(icon, description, spinning, Modifier.size(size * 0.45f), tint)
@@ -276,16 +318,19 @@ fun FitText(text: String, color: Color, maxSize: TextUnit, minSize: TextUnit, fo
 
 // ------------------------------------------------------------------ switch
 
-/** Автоподключение and other switches: a green capsule with a mark on the knob. */
+/**
+ * Автоподключение and other switches: a green capsule with a mark on the knob. [onChange] null:
+ * it only shows the state, its row ([rowToggle]) is the switch.
+ */
 @Composable
-fun TitanSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+fun TitanSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?, enabled: Boolean = true) {
     val c = Palette.colors
     val x by animateDpAsState(if (checked) 25.dp else 3.dp, spring(dampingRatio = 0.75f, stiffness = 600f))
     Box(
         Modifier.width(54.dp).height(32.dp).clip(CircleShape)
             .background(if (checked) Palette.green else SolidColor(c.outline))
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
-            .press(enabled, 0.94f) { onChange(!checked) },
+            .then(if (onChange != null) Modifier.press(enabled, 0.94f) { onChange(!checked) } else Modifier),
     ) {
         Box(
             Modifier.offset(x = x, y = 3.dp).size(26.dp).shadow(3.dp, CircleShape).clip(CircleShape).background(Color.White),
@@ -331,10 +376,17 @@ fun SettingsRow(
     titleColor: Color = Color.Unspecified,
     chevron: Boolean = false,
     onClick: (() -> Unit)? = null,
+    /** Not null: the row is a switch in this state ([rowToggle]); [onClick] flips it. */
+    toggled: Boolean? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val interactive = when {
+        onClick == null -> Modifier
+        toggled != null -> Modifier.rowToggle(toggled) { onClick() }
+        else -> Modifier.rowClick(onClick = onClick)
+    }
     Row(
-        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.rowClick(onClick = onClick) else Modifier)
+        Modifier.fillMaxWidth().then(interactive)
             .heightIn(min = 58.dp).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -355,11 +407,11 @@ fun SettingsRow(
     }
 }
 
-/** A switch row: icon tile, title and what it does, the switch on the right. */
+/** A switch row: icon tile, title and what it does, the switch on the right; the whole row switches. */
 @Composable
 fun ToggleRow(icon: ImageVector, color: Color, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    SettingsRow(icon, color, title, subtitle, onClick = { onChange(!checked) }) {
-        TitanSwitch(checked, onChange)
+    SettingsRow(icon, color, title, subtitle, onClick = { onChange(!checked) }, toggled = checked) {
+        TitanSwitch(checked, null)
     }
 }
 

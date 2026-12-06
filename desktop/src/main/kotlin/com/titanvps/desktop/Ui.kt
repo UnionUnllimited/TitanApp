@@ -2196,7 +2196,7 @@ private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean
     val generic = if (on) state.pickedApps.firstOrNull { e -> row.owns(e) && (AppRules.parse(e) as? AppRule.Name)?.let { AppRules.isGeneric(it.entry) } == true } else null
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(c.surface)) {
         Row(
-            Modifier.fillMaxWidth().rowClick { state.switchApp(row, !on) }.padding(horizontal = 16.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().rowToggle(on) { state.switchApp(row, it) }.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AppIconView(row.icon, on)
@@ -2215,7 +2215,7 @@ private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean
                 }
             }
             Spacer(Modifier.width(12.dp))
-            TitanSwitch(on, { state.switchApp(row, it) })
+            TitanSwitch(on, null)
         }
         if (!last) RowDivider(66.dp)
     }
@@ -2283,7 +2283,7 @@ private fun FolderChip(onClick: () -> Unit) {
     var hovered by remember { mutableStateOf(false) }
     Row(
         Modifier.clip(RoundedCornerShape(10.dp)).background(Brand.copy(alpha = if (hovered) 0.18f else 0.1f))
-            .press(scale = 0.95f, onHover = { hovered = it }, onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
+            .press(scale = 0.95f, onHover = { hovered = it }, focusShape = RoundedCornerShape(10.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Default.Folder, null, Modifier.size(14.dp), tint = Brand)
