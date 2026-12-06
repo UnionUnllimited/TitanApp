@@ -2129,7 +2129,7 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
                         if (only && picked.isEmpty()) {
                             Text(
                                 "Не включено ни одно приложение — через VPN сейчас не идёт ничего.",
-                                fontSize = 12.sp, color = Red, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
+                                fontSize = 12.sp, color = Ink.red(), fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
                             )
                         }
                     }
@@ -2206,7 +2206,7 @@ private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean
                 Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (row.ru != null) Text("российское приложение", fontSize = 11.sp, lineHeight = 14.sp, color = c.secondary)
                 row.detail?.let { Text(it, fontSize = 11.sp, lineHeight = 14.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (generic != null) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, lineHeight = 14.sp, color = Orange)
+                if (generic != null) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, lineHeight = 14.sp, color = Ink.orange())
                 // Under the hint, not by the switch: there it squeezed the name out in a narrow window.
                 val folder = row.folder
                 if (generic != null && folder != null) {
@@ -2261,21 +2261,34 @@ private fun AddProgramButtons(state: AppState) {
             FolderChooser.choose()?.let { dir -> AppRules.folder(AppRules.canonical(dir))?.let { state.pickApp(it) } }
             Unit
         }
+        val ink = Ink.blue()
         // Side by side; one under the other in a narrow window, where both labels were cut to «Добавит…».
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             if (maxWidth >= 440.dp) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SecondaryButton("Добавить программу", addProgram, Modifier.weight(1f), icon = Icons.Default.Add, height = 40.dp)
-                    SecondaryButton("Добавить папку", addFolder, Modifier.weight(1f), icon = Icons.Default.Folder, height = 40.dp)
+                    SecondaryButton("Добавить программу", addProgram, Modifier.weight(1f), icon = Icons.Default.Add, tint = ink, height = 40.dp)
+                    SecondaryButton("Добавить папку", addFolder, Modifier.weight(1f), icon = Icons.Default.Folder, tint = ink, height = 40.dp)
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SecondaryButton("Добавить программу", addProgram, icon = Icons.Default.Add, height = 40.dp)
-                    SecondaryButton("Добавить папку", addFolder, icon = Icons.Default.Folder, height = 40.dp)
+                    SecondaryButton("Добавить программу", addProgram, icon = Icons.Default.Add, tint = ink, height = 40.dp)
+                    SecondaryButton("Добавить папку", addFolder, icon = Icons.Default.Folder, tint = ink, height = 40.dp)
                 }
             }
         }
     }
+}
+
+/**
+ * Orange, red and blue for the small text of «Исключения приложений», at 4.5:1 or more on the
+ * page's light and dark backgrounds and the buttons' tints: the palette's Orange is 2.8:1 on
+ * white, its Red 3.4:1 on the light background, Brand 3.9:1 on the dark one and 3.5–3.7:1 on a
+ * button's tint.
+ */
+private object Ink {
+    @Composable fun orange() = if (Palette.colors.dark) Orange else Color(0xFFC2410C)
+    @Composable fun red() = if (Palette.colors.dark) Red else Color(0xFFB91C1C)
+    @Composable fun blue() = if (Palette.colors.dark) Color(0xFF5B8CFF) else Color(0xFF1454D9)
 }
 
 @Composable
@@ -2286,9 +2299,9 @@ private fun FolderChip(onClick: () -> Unit) {
             .press(scale = 0.95f, onHover = { hovered = it }, focusShape = RoundedCornerShape(10.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Default.Folder, null, Modifier.size(14.dp), tint = Brand)
+        Icon(Icons.Default.Folder, null, Modifier.size(14.dp), tint = Ink.blue())
         Spacer(Modifier.width(5.dp))
-        Text("Вся папка", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Brand, maxLines = 1)
+        Text("Вся папка", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink.blue(), maxLines = 1)
     }
 }
 
@@ -2347,7 +2360,7 @@ private object FolderChooser {
 private fun ProxyAppsNote(state: AppState) {
     val c = Palette.colors
     Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.Top) {
-        Icon(Icons.Default.Info, null, Modifier.padding(top = 1.dp).size(14.dp), tint = Orange)
+        Icon(Icons.Default.Info, null, Modifier.padding(top = 1.dp).size(14.dp), tint = Ink.orange())
         Spacer(Modifier.width(6.dp))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -2357,7 +2370,7 @@ private fun ProxyAppsNote(state: AppState) {
                 fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary,
             )
             Text(
-                "Включить «Весь компьютер»", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Brand,
+                "Включить «Весь компьютер»", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Ink.blue(),
                 modifier = Modifier.press(scale = 0.97f) { state.changeMode("tun") },
             )
         }
