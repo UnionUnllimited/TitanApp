@@ -66,7 +66,7 @@ object Repository {
         val theme: String,
         /** "proxy" (system proxy) or "tun". */
         val mode: String = "proxy",
-        /** Exe names that bypass the VPN in TUN mode. */
+        /** The user's own programs that bypass the VPN ([AppRule] entries). */
         val excludedApps: Set<String> = emptySet(),
         /** Connect as soon as the app starts. */
         val autoConnect: Boolean = false,
@@ -95,6 +95,14 @@ object Repository {
         val newsNotifiedAt: Long = 0,
         /** «Уведомлять о новостях»: a balloon by the tray for a new post while the window is hidden. */
         val newsNotify: Boolean = true,
+        /**
+         * «Российские приложения без VPN» (on by default, also for a file from before it, as on
+         * Android), the Russian programs switched off inside it (their ids), and those found on
+         * this PC the last time: a connect takes them without waiting for a new look.
+         */
+        val ruAppsBypass: Boolean = true,
+        val ruAppsOff: Set<String> = emptySet(),
+        val ruFound: List<RuPrograms.Found> = emptyList(),
     )
 
     fun load(): State = runCatching { stateFile.readText() }.getOrNull()?.let(StateJson::decode) ?: State(null, null, "system")
@@ -136,6 +144,8 @@ internal object StateJson {
             o.optBoolean("reconnectAfterUpdate", false),
             newsSeenAt = o.optLong("newsSeenAt"), newsBaseline = o.optLong("newsBaseline"),
             newsNotifiedAt = o.optLong("newsNotifiedAt"), newsNotify = o.optBoolean("newsNotify", true),
+            ruAppsBypass = o.optBoolean("ruAppsBypass", true), ruAppsOff = names("ruAppsOff"),
+            ruFound = RuPrograms.fromJson(o.optJSONArray("ruFound")),
         )
     }
 
@@ -149,6 +159,8 @@ internal object StateJson {
             .put("reminded", JSONArray(state.reminded.sorted()))
             .put("newsSeenAt", state.newsSeenAt).put("newsBaseline", state.newsBaseline)
             .put("newsNotifiedAt", state.newsNotifiedAt).put("newsNotify", state.newsNotify)
+            .put("ruAppsBypass", state.ruAppsBypass).put("ruAppsOff", JSONArray(state.ruAppsOff.sorted()))
+            .put("ruFound", RuPrograms.toJson(state.ruFound))
         if (state.reconnectAfterUpdate) o.put("reconnectAfterUpdate", true)
         state.subscription?.let { s ->
             o.put("subscription", JSONObject()

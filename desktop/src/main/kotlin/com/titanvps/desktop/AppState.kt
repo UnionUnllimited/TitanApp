@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.sync.withLock
@@ -69,8 +70,32 @@ class AppState {
     val appsOnly: Boolean get() = mode == "tun" && appsMode == "only"
     /** The programs picked for what is in effect now ([appsOnly]). */
     val pickedApps: Set<String> get() = if (appsOnly) vpnApps else excludedApps
+    /** «Российские приложения без VPN»: on by default, as on Android. */
+    var ruAppsBypass by mutableStateOf(true); private set
+    /** The Russian programs switched off inside it ([RuPrograms.Found.id]). */
+    var ruAppsOff by mutableStateOf<Set<String>>(emptySet()); private set
+    /**
+     * The Russian programs found on this PC the last time (kept in state.json): a connect takes
+     * them at once, a new look ([scanPrograms]) takes seconds.
+     */
+    var ruFound by mutableStateOf<List<RuPrograms.Found>>(emptyList()); private set
+    private val exclusions: Exclusions get() = Exclusions(excludedApps, ruAppsBypass, ruAppsOff)
+    /** The exclusion list in effect: the user's own programs and the preset's. */
+    val effectiveExcluded: Set<String> get() = exclusions.effective(ruFound)
+    /** The look at Windows' lists under way ([scanPrograms]). */
+    private var programScan: kotlinx.coroutines.Deferred<InstalledApps.Scan>? = null
+    /** «Исключения приложений» is open: what changes there applies as it is left. */
+    var appsPageOpen = false
     /** What the running connection took from «Раздельное туннелирование» (null: none yet). */
     private var appliedSplit: AppSplit? = null
+    /** Titan VPS's own folders (the app's, the cores'): a folder with them in it can't be picked. */
+    private val ownDirs: List<String> by lazy {
+        listOfNotNull(
+            ProcessHandle.current().info().command().orElse(null)
+                ?.takeIf { it.endsWith("Titan VPS.exe", ignoreCase = true) }?.let { java.io.File(it).parentFile },
+            AppPaths.coreDir,
+        ).map { AppRules.canonical(it) }
+    }
     var autoConnect by mutableStateOf(false); private set
     var autostart by mutableStateOf(false); private set
     /** Hidden diagnostics screen unlocked by its code (TechMode.kt). */
@@ -170,6 +195,9 @@ class AppState {
         excludedApps = st.excludedApps
         appsMode = st.appsMode
         vpnApps = st.vpnApps
+        ruAppsBypass = st.ruAppsBypass
+        ruAppsOff = st.ruAppsOff
+        ruFound = st.ruFound
         autoConnect = st.autoConnect
         techMode = st.techMode
         favorites = st.favorites
@@ -193,6 +221,8 @@ class AppState {
             if (autoConnect || st.reconnectAfterUpdate) connect()
         }
         if (st.reconnectAfterUpdate) scope.launch(Dispatchers.IO) { persist() }
+        // The Russian programs installed since the last look (or gone): applied once found.
+        scanPrograms()
         // Every half an hour: the subscription once it is as old as its update interval (the app
         // lives in the tray from logon for days), then Напоминания (also after each update).
         scope.launch {
@@ -215,6 +245,7 @@ class AppState {
                 favorites, reminders, reminded, reconnectAfterUpdate,
                 newsSeenAt = newsMarks.seenAt, newsBaseline = newsMarks.baseline, newsNotifiedAt = newsMarks.notifiedAt,
                 newsNotify = newsNotify,
+                ruAppsBypass = ruAppsBypass, ruAppsOff = ruAppsOff, ruFound = ruFound,
             )
         )
     }
@@ -466,15 +497,6 @@ class AppState {
         scope.launch(Dispatchers.IO) { persist() }
     }
 
-    /** Titan VPS's own folders (the app's, the cores'): a folder with them in it can't be picked. */
-    private val ownDirs: List<String> by lazy {
-        listOfNotNull(
-            ProcessHandle.current().info().command().orElse(null)
-                ?.takeIf { it.endsWith("Titan VPS.exe", ignoreCase = true) }?.let { java.io.File(it).parentFile },
-            AppPaths.coreDir,
-        ).map { AppRules.canonical(it) }
-    }
-
     /**
      * Picks [rule] («Добавить программу», «Добавить папку», «Вся папка»); one that can't be
      * picked says why instead. [instead]: the entry it replaces (a name → its folder).
@@ -491,13 +513,49 @@ class AppState {
         scope.launch(Dispatchers.IO) { persist() }
     }
 
+    private fun setExclusions(e: Exclusions) {
+        excludedApps = e.excluded
+        ruAppsBypass = e.ruBypass
+        ruAppsOff = e.ruOff
+        scope.launch(Dispatchers.IO) { persist() }
+    }
+
+    /** «Российские приложения без VPN» on or off: every Russian program goes by it again (as on Android). */
+    fun changeRuAppsBypass(on: Boolean) = setExclusions(exclusions.withPreset(on, ruFound))
+
+    /** A Russian program's switch on in the exclusion list ([Exclusions.isOn]). */
+    fun isRuProgramOn(program: RuPrograms.Found): Boolean = exclusions.isOn(program)
+
+    /**
+     * Reads Windows' lists of programs (seconds: PowerShell for the Start menu) and looks for
+     * the preset's Russian programs with them, one look at a time (the page opened during the
+     * start's waits for it). Found otherwise than the last time: saved, and applied unless the
+     * page is open (it applies as it is left); a reconnect only if the split changed.
+     */
+    fun scanPrograms(): kotlinx.coroutines.Deferred<InstalledApps.Scan> {
+        programScan?.takeIf { it.isActive }?.let { return it }
+        val previous = ruFound
+        return scope.async {
+            val (scan, found) = withContext(Dispatchers.IO) {
+                val scan = InstalledApps.scan()
+                scan to runCatching { RuPrograms.resolve(scan, ownDirs = ownDirs, previous = previous) }.getOrDefault(previous)
+            }
+            if (found != ruFound) {
+                ruFound = found
+                launch(Dispatchers.IO) { persist() }
+                if (!appsPageOpen) applyExclusions()
+            }
+            scan
+        }.also { programScan = it }
+    }
+
     /**
      * Applies «Раздельное туннелирование» as the page is left: a reconnect (a short drop: the
      * cores, and sing-box in TUN, start again with the lists), in either mode, only if what
      * the connection took has changed.
      */
     fun applyExclusions() {
-        if (vpnOn && AppSplit.of(mode == "tun", appsMode, excludedApps, vpnApps) != appliedSplit) connect()
+        if (vpnOn && AppSplit.of(mode == "tun", appsMode, effectiveExcluded, vpnApps) != appliedSplit) connect()
     }
 
     /** Restart as administrator for TUN; on refusal fall back to the system proxy. */
@@ -780,7 +838,7 @@ class AppState {
         if (waitsForAdmin) { needAdmin = true; return }
         // Fixed for this connect: another mode picked meanwhile starts a new one.
         val useTun = mode == "tun"
-        val split = AppSplit.of(useTun, appsMode, excludedApps, vpnApps)
+        val split = AppSplit.of(useTun, appsMode, effectiveExcluded, vpnApps)
         appliedSplit = split
         val gen = conn.next()
         revives = 0

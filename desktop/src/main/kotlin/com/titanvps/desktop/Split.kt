@@ -197,6 +197,42 @@ data class AppSplit(val apps: List<String>, val only: Boolean) {
 }
 
 /**
+ * The exclusion list as Android keeps it: the user's own [excluded] entries, the preset
+ * «Российские приложения без VPN» ([ruBypass], on by default) and the Russian programs
+ * switched off inside it ([ruOff], by [RuPrograms.Found.id]).
+ */
+data class Exclusions(val excluded: Set<String>, val ruBypass: Boolean = true, val ruOff: Set<String> = emptySet()) {
+    /**
+     * What bypasses the VPN: the user's own entries and, with the preset on, the Russian
+     * programs [found] here but those switched off.
+     */
+    fun effective(found: List<RuPrograms.Found>): Set<String> =
+        excluded + if (ruBypass) found.filter { it.id !in ruOff }.flatMap { it.entries } else emptyList()
+
+    /** [program]'s switch: on by the preset (unless switched off), or by an entry of the user's own or a folder it is in. */
+    fun isOn(program: RuPrograms.Found): Boolean =
+        (ruBypass && program.id !in ruOff) || excluded.any { program.owns(it) || program.isIn(it) }
+
+    /**
+     * The preset on or off, as Android's setRuAppsBypass: every Russian program goes by it
+     * again, none stays switched off and the user's own entries for them go.
+     */
+    fun withPreset(on: Boolean, found: List<RuPrograms.Found>): Exclusions =
+        Exclusions(excluded.filterNot { e -> found.any { it.owns(e) } }.toSet(), on, emptySet())
+
+    /**
+     * [program]'s switch in the list, as Android's setExcluded: off is remembered inside the
+     * preset and drops the user's own entries for it; on with the preset off makes its folders
+     * the user's own.
+     */
+    fun withProgram(program: RuPrograms.Found, on: Boolean): Exclusions {
+        val rest = excluded.filterNot(program::owns).toSet()
+        return if (on) Exclusions(if (ruBypass) rest else rest + program.entries, ruBypass, ruOff - program.id)
+        else Exclusions(rest, ruBypass, ruOff + program.id)
+    }
+}
+
+/**
  * A row of the page: a picked entry ([entry]), or a program no picked rule takes yet. [name]:
  * the exe's name ("" for a folder), [path] the exe's path when known, [folder] the folder
  * «Вся папка» picks, [icon] the file or folder whose icon the row shows, [pick] what its switch

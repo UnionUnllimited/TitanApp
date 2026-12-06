@@ -20,6 +20,14 @@ class SplitSamplesTest {
         "C:\\Users\\Test\\AppData\\Local\\Discord\\",
         "D:\\Игры\\My.Game [beta]+\\game.exe",
     )
+    /** «Российские приложения без VPN» on, with Russian programs found in their usual folders. */
+    private val preset = Exclusions(apps.toSet()).effective(
+        listOf(
+            RuPrograms.Found("yandex-browser", "Яндекс Браузер", listOf("C:\\Users\\Test\\AppData\\Local\\Yandex\\YandexBrowser\\Application\\")),
+            RuPrograms.Found("1c", "1С:Предприятие", listOf("C:\\Program Files (x86)\\1cv8\\", "C:\\Program Files\\1cv8\\")),
+            RuPrograms.Found("vk", "VK", listOf("C:\\Program Files\\VK\\")),
+        ),
+    )
 
     /** A panel's row as the subscription sends it: our parsing makes the Server, as in the app. */
     private val server: Server = XrayConfigs.serversFromXrayJson(
@@ -51,11 +59,14 @@ class SplitSamplesTest {
             "tun-none.json" to TunConfig.build(10801, emptyList(), false, logDir),
             "xray-proxy-exclude.json" to xray(AppSplit.of(false, "exclude", apps, emptyList()).xrayBypass(tun = false)),
             "xray-tun.json" to xray(AppSplit.of(true, "exclude", apps, emptyList()).xrayBypass(tun = true)),
+            "tun-preset.json" to TunConfig.build(10801, AppSplit.of(true, "exclude", preset, emptyList()).apps, false, logDir),
+            "xray-proxy-preset.json" to xray(AppSplit.of(false, "exclude", preset, emptyList()).xrayBypass(tun = false)),
         )
         for ((name, text) in samples) {
             JSONObject(text) // JSON at least; the cores check the rest
             File(dir, name).writeText(text)
         }
         assertTrue(File(dir, "xray-proxy-exclude.json").readText().contains("\"process\""))
+        assertTrue(File(dir, "xray-proxy-preset.json").readText().contains("C:/Program Files/1cv8/"))
     }
 }
