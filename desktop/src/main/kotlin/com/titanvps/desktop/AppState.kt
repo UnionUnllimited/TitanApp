@@ -84,6 +84,12 @@ class AppState {
     val effectiveExcluded: Set<String> get() = exclusions.effective(ruFound)
     /** The look at Windows' lists under way ([scanPrograms]). */
     private var programScan: kotlinx.coroutines.Deferred<InstalledApps.Scan>? = null
+    /**
+     * Windows' lists as last read ([scanPrograms]): «Исключения приложений» shows them at once
+     * while it reads them again (seconds, up to the PowerShell timeout). Null until the first
+     * look is done; one whose Start menu part timed out doesn't replace a full one.
+     */
+    var lastScan by mutableStateOf<InstalledApps.Scan?>(null); private set
     /** «Исключения приложений» open or not: what changes there applies as it is left, however. */
     private val splitApply = SplitApply(::applyExclusions)
     /** What the running connection took from «Раздельное туннелирование» (null: none yet). */
@@ -566,6 +572,7 @@ class AppState {
                 val scan = InstalledApps.scan()
                 scan to runCatching { RuPrograms.resolve(scan, ownDirs = ownDirs, previous = previous) }.getOrDefault(previous)
             }
+            if (scan.complete || lastScan?.complete != true) lastScan = scan
             if (found != ruFound) {
                 ruFound = found
                 launch(Dispatchers.IO) { persist() }

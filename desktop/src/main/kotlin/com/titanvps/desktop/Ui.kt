@@ -2083,15 +2083,16 @@ private fun AboutDialog(state: AppState, onDismiss: () -> Unit) {
 @Composable
 private fun AppsPage(state: AppState, onBack: () -> Unit) {
     val c = Palette.colors
-    /** Null while Windows' lists are read and the Russian programs looked for (seconds). */
-    var scan by remember { mutableStateOf<InstalledApps.Scan?>(null) }
     var query by remember { mutableStateOf("") }
     DisposableEffect(Unit) {
         state.openAppsPage()
         // However it is left (Назад, another tab, a news balloon): what changed here applies.
         onDispose { state.leaveAppsPage() }
     }
-    LaunchedEffect(Unit) { scan = state.scanPrograms().await() }
+    // The last look's list at once (as Android's comes at once), the new one when it is done:
+    // null only before the app's first look is (the spinner).
+    LaunchedEffect(Unit) { state.scanPrograms() }
+    val scan = state.lastScan
     val tun = state.mode == "tun"
     val only = state.appsOnly
     val picked = state.pickedApps
