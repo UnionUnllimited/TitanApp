@@ -2102,38 +2102,46 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
     val order = remember(rows != null, only) { rows?.let { AppRows.order(it, ::isOn) } }
     val list = if (rows == null || order == null) null else AppRows.arrange(rows, order, query)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 700.dp).fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.widthIn(max = 700.dp).fillMaxSize().padding(horizontal = 18.dp).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Назад", onBack, size = 40.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("Исключения приложений", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("Исключения приложений", fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold)
             }
-            Text(
-                (if (only) "Через VPN идут только включённые программы, все остальные — напрямую, мимо VPN."
-                else "Включённые программы ходят в интернет напрямую, мимо VPN, и не видят его. Это нужно для банков, " +
-                    "маркетплейсов и Госуслуг: с VPN они часто не открываются, просят его выключить или блокируют оплату. " +
-                    "Остальные программы работают через VPN.") +
-                    " Изменения применятся при выходе с этой страницы.",
-                fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp),
-            )
-            if (!tun) ProxyAppsNote(state)
-            if (only && picked.isEmpty()) {
-                Text(
-                    "Не включена ни одна программа — через VPN сейчас не идёт ничего.",
-                    fontSize = 12.sp, color = Red, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
-                )
-            }
-            // «Только выбранные» sends everything else direct: the preset has nothing to add there.
-            if (!only) TitanCard {
-                ToggleRow(
-                    Icons.Default.AccountBalance, c.green, "Российские приложения без VPN",
-                    "Включает все сразу: программы Яндекса, VK, MAX, 1С, СБИС, плагины Госуслуг и электронной подписи. " +
-                        "Любую из них можно выключить ниже.",
-                    state.ruAppsBypass, state::changeRuAppsBypass,
-                )
-            }
-            SearchField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Поиск")
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+            // All of it below the title scrolls: in a small window the text and the card would
+            // leave the list no room at all.
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
+                item(key = "intro") {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            (if (only) "Через VPN идут только включённые программы, все остальные — напрямую, мимо VPN."
+                            else "Включённые программы ходят в интернет напрямую, мимо VPN, и не видят его. Это нужно для банков, " +
+                                "маркетплейсов и Госуслуг: с VPN они часто не открываются, просят его выключить или блокируют оплату. " +
+                                "Остальные программы работают через VPN.") +
+                                " Изменения применятся при выходе с этой страницы.",
+                            fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+                        )
+                        if (!tun) ProxyAppsNote(state)
+                        if (only && picked.isEmpty()) {
+                            Text(
+                                "Не включена ни одна программа — через VPN сейчас не идёт ничего.",
+                                fontSize = 12.sp, color = Red, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                        }
+                    }
+                }
+                // «Только выбранные» sends everything else direct: the preset has nothing to add there.
+                if (!only) item(key = "preset") {
+                    TitanCard(Modifier.padding(top = 12.dp)) {
+                        ToggleRow(
+                            Icons.Default.AccountBalance, c.green, "Российские приложения без VPN",
+                            "Включает все сразу: программы Яндекса, VK, MAX, 1С, СБИС, плагины Госуслуг и электронной подписи. " +
+                                "Любую из них можно выключить ниже.",
+                            state.ruAppsBypass, state::changeRuAppsBypass,
+                        )
+                    }
+                }
+                item(key = "search") { SearchField(query, { query = it }, Modifier.padding(vertical = 12.dp).fillMaxWidth(), placeholder = "Поиск") }
                 if (list == null) {
                     item(key = "loading") {
                         Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -2188,16 +2196,18 @@ private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean
         ) {
             AppIconView(row.icon, on)
             Spacer(Modifier.width(14.dp))
+            // Lines of 14 sp under the name (not the theme's 24): the rows stay even, a wrapped caption compact.
             Column(Modifier.weight(1f)) {
                 Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (row.ru != null && russian) Text("российское приложение", fontSize = 11.sp, color = c.secondary)
-                row.detail?.let { Text(it, fontSize = 11.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                if (generic != null) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, color = Orange)
-            }
-            val folder = row.folder
-            if (generic != null && folder != null) {
-                Spacer(Modifier.width(8.dp))
-                FolderChip { AppRules.folder(folder)?.let { state.pickApp(it, instead = generic) } }
+                if (row.ru != null && russian) Text("российское приложение", fontSize = 11.sp, lineHeight = 14.sp, color = c.secondary)
+                row.detail?.let { Text(it, fontSize = 11.sp, lineHeight = 14.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (generic != null) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, lineHeight = 14.sp, color = Orange)
+                // Under the hint, not by the switch: there it squeezed the name out in a narrow window.
+                val folder = row.folder
+                if (generic != null && folder != null) {
+                    Spacer(Modifier.height(6.dp))
+                    FolderChip { AppRules.folder(folder)?.let { state.pickApp(it, instead = generic) } }
+                }
             }
             Spacer(Modifier.width(12.dp))
             TitanSwitch(on, { state.switchApp(row, it) })
@@ -2230,22 +2240,35 @@ private fun AddProgramButtons(state: AppState) {
             "Нет программы в списке? Добавьте её файл или всю её папку — например, игру вместе с лаунчером.",
             fontSize = 12.sp, lineHeight = 16.sp, color = Palette.colors.secondary, modifier = Modifier.padding(horizontal = 6.dp),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SecondaryButton("Добавить программу", {
-                val fd = java.awt.FileDialog(null as java.awt.Frame?, "Выберите программу", java.awt.FileDialog.LOAD)
-                fd.setFilenameFilter { _, name -> name.endsWith(".exe", true) }
-                fd.file = "*.exe"
-                fd.isVisible = true
-                val name = fd.file
-                if (name != null && name.endsWith(".exe", true)) {
-                    // As on disk, letter case included: the cores compare names and paths case-sensitively.
-                    val path = fd.directory?.let { AppRules.canonical(java.io.File(it, name)) }
-                    state.pickApp(AppRules.forProgram(path?.let(AppRules::fileName) ?: name, path))
+        val addProgram = {
+            val fd = java.awt.FileDialog(null as java.awt.Frame?, "Выберите программу", java.awt.FileDialog.LOAD)
+            fd.setFilenameFilter { _, name -> name.endsWith(".exe", true) }
+            fd.file = "*.exe"
+            fd.isVisible = true
+            val name = fd.file
+            if (name != null && name.endsWith(".exe", true)) {
+                // As on disk, letter case included: the cores compare names and paths case-sensitively.
+                val path = fd.directory?.let { AppRules.canonical(java.io.File(it, name)) }
+                state.pickApp(AppRules.forProgram(path?.let(AppRules::fileName) ?: name, path))
+            }
+        }
+        val addFolder = {
+            FolderChooser.choose()?.let { dir -> AppRules.folder(AppRules.canonical(dir))?.let { state.pickApp(it) } }
+            Unit
+        }
+        // Side by side; one under the other in a narrow window, where both labels were cut to «Добавит…».
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 440.dp) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SecondaryButton("Добавить программу", addProgram, Modifier.weight(1f), icon = Icons.Default.Add, height = 40.dp)
+                    SecondaryButton("Добавить папку", addFolder, Modifier.weight(1f), icon = Icons.Default.Folder, height = 40.dp)
                 }
-            }, Modifier.weight(1f), icon = Icons.Default.Add, height = 40.dp)
-            SecondaryButton("Добавить папку", {
-                FolderChooser.choose()?.let { dir -> AppRules.folder(AppRules.canonical(dir))?.let { state.pickApp(it) } }
-            }, Modifier.weight(1f), icon = Icons.Default.Folder, height = 40.dp)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryButton("Добавить программу", addProgram, icon = Icons.Default.Add, height = 40.dp)
+                    SecondaryButton("Добавить папку", addFolder, icon = Icons.Default.Folder, height = 40.dp)
+                }
+            }
         }
     }
 }
