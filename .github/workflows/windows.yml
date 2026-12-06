@@ -2,7 +2,9 @@ name: Windows
 
 on:
   push:
-    branches: [main, "claude/**"]
+    # windows-release: a Windows release on its own (Android, iOS and the node binaries don't
+    # build from it), for when the default branch's other apps aren't ready to ship.
+    branches: [main, "claude/**", "windows-release"]
     paths: ["desktop/**", ".github/workflows/windows.yml"]
   workflow_dispatch:
 
@@ -140,10 +142,11 @@ jobs:
 
       # The app's "Обновление приложения" looks for the newest windows-<build> release.
       # Not "latest": Android reads releases/latest.
-      # Releases (what the in-app updater offers) only from the default branch or main: a push to any
-      # other branch gets a test build (below) no updater offers, so it can't ship an untested app.
+      # Releases (what the in-app updater offers) only from the default branch, main or
+      # windows-release: a push to any other branch gets a test build (below) no updater offers,
+      # so it can't ship an untested app.
       - name: Publish release for in-app updates
-        if: github.event_name == 'push' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'main')
+        if: github.event_name == 'push' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'main' || github.ref_name == 'windows-release')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: windows-${{ github.run_number }}
@@ -155,7 +158,7 @@ jobs:
       # A test build from any other branch: a link to try it. "win-test-" isn't "windows-<number>",
       # so no version's updater ever offers it; a pre-release, never "latest" (Android reads that).
       - name: Publish test build
-        if: github.event_name == 'push' && github.ref_name != github.event.repository.default_branch && github.ref_name != 'main'
+        if: github.event_name == 'push' && github.ref_name != github.event.repository.default_branch && github.ref_name != 'main' && github.ref_name != 'windows-release'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: win-test-${{ github.run_number }}
