@@ -6,18 +6,28 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
- * Installed programs for «Раздельное туннелирование» («Установленные»): the Start menu's
- * shortcuts (their targets, by the shortcuts' names) and the registry's Uninstall keys
- * (DisplayName, DisplayIcon, InstallLocation), as Windows' own lists name them. Read off the
- * UI thread; every part that fails or takes too long is just left out.
+ * Installed programs for «Раздельное туннелирование»: the Start menu's shortcuts (their
+ * targets, by the shortcuts' names) and the registry's Uninstall keys (DisplayName,
+ * DisplayIcon, InstallLocation, Publisher), as Windows' own lists name them. Read off the UI
+ * thread; every part that fails or takes too long is just left out.
  */
 object InstalledApps {
     /**
      * [name] as Windows shows it; [exe] the program (null: only its folder is known); [folder]
      * its folder with a backslash at the end (InstallLocation, else the program's own), for
-     * «Вся папка».
+     * «Вся папка». From the registry also its [publisher] and the Uninstall [key]'s name
+     * (RuPrograms tells programs called alike apart by them).
      */
-    data class App(val name: String, val exe: String?, val folder: String?)
+    data class App(val name: String, val exe: String?, val folder: String?, val publisher: String? = null, val key: String? = null)
+
+    /**
+     * Windows' two lists as read: apart for [RuPrograms] (each list matched by its own rules),
+     * merged ([apps]) for the page. [complete]: the shortcuts were read (PowerShell answered in
+     * time).
+     */
+    class Scan(val shortcuts: List<App>, val registry: List<App>, val complete: Boolean = true) {
+        val apps: List<App> by lazy { merge(shortcuts, registry) }
+    }
 
     /** The shortcut targets: one PowerShell for the lot, at most this long. */
     private const val SHORTCUTS_TIMEOUT_SEC = 20L
@@ -50,13 +60,17 @@ object InstalledApps {
         WinReg.HKEY_CURRENT_USER to "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
     )
 
-    /** Every installed program found, by name. */
-    fun list(): List<App> {
-        if (!isWindows) return emptyList()
-        val shortcuts = runCatching { parseShortcuts(readShortcuts()) }.getOrDefault(emptyList()).mapNotNull(::onDisk)
+    /** Windows' lists of programs, read now (a few seconds; at most [SHORTCUTS_TIMEOUT_SEC] for the shortcuts). */
+    fun scan(): Scan {
+        if (!isWindows) return Scan(emptyList(), emptyList())
+        val text = runCatching { readShortcuts() }.getOrNull()
+        val shortcuts = text?.let { runCatching { parseShortcuts(it) }.getOrNull() }.orEmpty().mapNotNull(::onDisk)
         val registry = runCatching { readUninstall() }.getOrDefault(emptyList()).mapNotNull(::onDisk)
-        return merge(shortcuts, registry)
+        return Scan(shortcuts, registry, complete = text != null)
     }
+
+    /** Every installed program found, by name. */
+    fun list(): List<App> = scan().apps
 
     /**
      * [app] with its paths as they are on disk, letter case included (a shortcut or the registry
@@ -70,7 +84,8 @@ object InstalledApps {
         return app.copy(exe = exe, folder = folder)
     }
 
-    private fun readShortcuts(): String {
+    /** The script's text; null when PowerShell didn't answer in time. */
+    private fun readShortcuts(): String? {
         val out = File.createTempFile("titan-shortcuts", ".txt")
         try {
             // Encoded: no quoting of the script on the command line.
@@ -80,7 +95,7 @@ object InstalledApps {
                 .start()
             if (!p.waitFor(SHORTCUTS_TIMEOUT_SEC, TimeUnit.SECONDS)) {
                 p.destroyForcibly()
-                return ""
+                return null
             }
             return out.readText(Charsets.UTF_8)
         } finally {
@@ -92,7 +107,7 @@ object InstalledApps {
         val keys = runCatching { Advapi32Util.registryGetKeys(root, path) }.getOrNull() ?: return@flatMap emptyList()
         keys.mapNotNull { k ->
             val values = runCatching { Advapi32Util.registryGetValues(root, "$path\\$k") }.getOrNull() ?: return@mapNotNull null
-            uninstallEntry(values.mapValues { it.value?.toString() })
+            uninstallEntry(values.mapValues { it.value?.toString() }, key = k)
         }
     }
 
@@ -112,9 +127,9 @@ object InstalledApps {
      * an update of another entry, nothing on disk to pick. An icon in Windows' folder is not the
      * program (an MSI keeps its icon as an .exe in Windows\Installer; others show msiexec.exe):
      * its install folder still is. An InstallLocation of many programs (all of Program Files)
-     * is not its folder: the program's own is.
+     * is not its folder: the program's own is. [key]: the Uninstall key's name.
      */
-    internal fun uninstallEntry(values: Map<String, String?>, env: (String) -> String? = System::getenv): App? {
+    internal fun uninstallEntry(values: Map<String, String?>, env: (String) -> String? = System::getenv, key: String? = null): App? {
         val name = values["DisplayName"]?.trim().orEmpty()
         if (name.isEmpty() || values["SystemComponent"] == "1" || !values["ParentKeyName"].isNullOrBlank()) return null
         if (values["ReleaseType"]?.let { "update" in it.lowercase() || "hotfix" in it.lowercase() } == true) return null
@@ -122,7 +137,7 @@ object InstalledApps {
         val folder = values["InstallLocation"]?.let { AppRules.programFolder(expand(it, env).trim().trim('"'))?.entry }
             ?: exe?.let { AppRules.programFolder(it.substringBeforeLast('\\'))?.entry }
         if (exe == null && folder == null) return null
-        return App(name, exe, folder)
+        return App(name, exe, folder, values["Publisher"]?.trim()?.ifEmpty { null }, key)
     }
 
     /** DisplayIcon «"C:\…\app.exe",0» → C:\…\app.exe; null when it isn't an .exe (an .ico, a DLL). */
