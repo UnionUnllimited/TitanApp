@@ -527,6 +527,32 @@ class AppState {
     fun isRuProgramOn(program: RuPrograms.Found): Boolean = exclusions.isOn(program)
 
     /**
+     * A row's switch on «Исключения приложений». A Russian program's goes by the preset in the
+     * exclusion list ([Exclusions.withProgram]); any other picks what the row picks, or drops
+     * the row's own entries. One a picked folder of more takes says so: that folder still
+     * takes it.
+     */
+    fun switchApp(row: AppRow, on: Boolean) {
+        val ru = row.ru
+        if (ru != null && !appsOnly) {
+            setExclusions(exclusions.withProgram(ru, on))
+            if (!on) excludedApps.firstOrNull(ru::isIn)?.let(::sayFolderTakesIt)
+            return
+        }
+        if (on) {
+            row.picks.forEach { pickApp(it) }
+            return
+        }
+        val rest = pickedApps.filterNot(row::owns).toSet()
+        if (appsOnly) vpnApps = rest else excludedApps = rest
+        scope.launch(Dispatchers.IO) { persist() }
+        rest.firstOrNull(row::isIn)?.let(::sayFolderTakesIt)
+    }
+
+    private fun sayFolderTakesIt(folder: String) =
+        showToast("Её берёт отмеченная папка $folder — снимите отметку с папки", Toast.Kind.WARNING)
+
+    /**
      * Reads Windows' lists of programs (seconds: PowerShell for the Start menu) and looks for
      * the preset's Russian programs with them, one look at a time (the page opened during the
      * start's waits for it). Found otherwise than the last time: saved, and applied unless the

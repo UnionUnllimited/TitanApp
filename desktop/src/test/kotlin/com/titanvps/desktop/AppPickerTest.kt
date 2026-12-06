@@ -98,8 +98,8 @@ class AppPickerTest {
             listOf(InstalledApps.App("Tool", "C:\\Users\\Test\\Desktop\\tool.exe", null)),
             InstalledApps.parseShortcuts("Tool\tC:\\Users\\Test\\Desktop\\tool.exe"),
         )
-        // A running setup.exe in Downloads: «Вся папка» is not offered for Downloads.
-        val rows = AppRows.build(emptySet(), listOf(RunningApps.App("setup.exe", "C:\\Users\\Test\\Downloads\\setup.exe")), emptyList())
+        // A setup.exe in Downloads: its switch takes that file, never Downloads.
+        val rows = AppRows.build(listOf(InstalledApps.App("Setup", "C:\\Users\\Test\\Downloads\\setup.exe", null)), emptyList(), emptyList())
         assertNull(rows.single().folder)
         assertEquals(AppRule.Exe("C:\\Users\\Test\\Downloads\\setup.exe"), rows.single().pick)
     }
@@ -154,74 +154,98 @@ class AppPickerTest {
 
     // ------------------------------------------------------------ the page's rows
 
-    private val running = listOf(
-        RunningApps.App("browser.exe", "$local\\Yandex\\YandexBrowser\\Application\\browser.exe"),
-        RunningApps.App("steamwebhelper.exe", "C:\\Program Files (x86)\\Steam\\bin\\cef\\steamwebhelper.exe"),
-        RunningApps.App("Telegram.exe", "$local\\Telegram Desktop\\Telegram.exe"),
+    private val browser = RuPrograms.Found(
+        "yandex-browser", "Яндекс Браузер", listOf("$local\\Yandex\\YandexBrowser\\Application\\"), null,
     )
     private val installed = listOf(
         InstalledApps.App("Discord", "$local\\Discord\\Update.exe", "$local\\Discord\\"),
         InstalledApps.App("Steam", "C:\\Program Files (x86)\\Steam\\steam.exe", "C:\\Program Files (x86)\\Steam\\"),
         InstalledApps.App("Telegram Desktop", "$local\\Telegram Desktop\\Telegram.exe", "$local\\Telegram Desktop\\"),
+        InstalledApps.App("Yandex", "$local\\Yandex\\YandexBrowser\\Application\\browser.exe", "$local\\Yandex\\YandexBrowser\\Application\\"),
+        InstalledApps.App("Игра", null, "D:\\Игры\\Игра\\"),
     )
 
     @Test
-    fun pickedFirstThenWhatNoPickedRuleTakes() {
-        val rows = AppRows.build(setOf("C:\\Program Files (x86)\\Steam\\", "Telegram.exe", "relative\\x.exe"), running, installed)
-        val picked = rows.filter { it.section == AppRow.Section.PICKED }
-        assertEquals(listOf("relative\\x.exe", "Steam", "Telegram Desktop"), picked.map { it.title })
-        assertEquals("Вся папка: C:\\Program Files (x86)\\Steam\\", picked[1].detail)
-        // Its icon: the installed program's own.
-        assertEquals("C:\\Program Files (x86)\\Steam\\steam.exe", picked[1].icon)
-        assertEquals("По имени файла: Telegram.exe", picked[2].detail)
-        // Steam's folder takes its web helper; Telegram is picked by name: neither is listed again.
-        assertEquals(listOf("browser.exe"), rows.filter { it.section == AppRow.Section.RUNNING }.map { it.name })
-        assertEquals(listOf("Discord"), rows.filter { it.section == AppRow.Section.INSTALLED }.map { it.title })
+    fun aRussianProgramIsOneRowWithTheInstalledProgramsInItsFolder() {
+        val rows = AppRows.build(installed, listOf(browser), emptyList())
+        assertEquals(listOf("Яндекс Браузер", "Discord", "Steam", "Telegram Desktop", "Игра"), rows.map { it.title })
+        val ru = rows.first()
+        assertEquals(browser, ru.ru)
+        // Its icon: the installed program's own file.
+        assertEquals("$local\\Yandex\\YandexBrowser\\Application\\browser.exe", ru.icon)
+        assertEquals(listOf(AppRule.Folder("$local\\Yandex\\YandexBrowser\\Application\\")), ru.picks)
+        assertTrue(rows.drop(1).all { it.ru == null })
     }
 
     @Test
-    fun aGenericNameKnowsItsFolder() {
-        val rows = AppRows.build(emptySet(), running, installed)
-        val yandex = rows.single { it.name == "browser.exe" }
-        assertTrue(yandex.generic)
-        assertEquals("$local\\Yandex\\YandexBrowser\\Application\\", yandex.folder)
-        val discord = rows.single { it.title == "Discord" }
-        assertTrue(discord.generic)
-        assertEquals("$local\\Discord\\", discord.folder)
-        // A running program inside an installed one's folder gets that folder.
-        assertEquals("C:\\Program Files (x86)\\Steam\\", rows.single { it.name == "steamwebhelper.exe" }.folder)
-        assertFalse(rows.single { it.name == "steamwebhelper.exe" }.generic)
-        // Installed and running: shown once, as running, by the installed name.
-        assertEquals(1, rows.count { it.path == "$local\\Telegram Desktop\\Telegram.exe" })
-        assertEquals("Telegram Desktop", rows.single { it.name == "Telegram.exe" }.title)
-        assertEquals(AppRow.Section.RUNNING, rows.single { it.name == "Telegram.exe" }.section)
+    fun theUsersOwnEntriesNoRowTakesAreRowsOfTheirOwn() {
+        val entries = listOf(
+            "C:\\Program Files (x86)\\Steam\\", "Telegram.exe", "game.exe", "D:\\Portable\\Tool\\", "D:\\Portable\\x.exe", "relative\\x.exe",
+            "$local\\Yandex\\YandexBrowser\\Application\\browser.exe",
+        )
+        val rows = AppRows.build(installed, listOf(browser), entries)
+        val own = rows.filter { it.entry != null }
+        assertEquals(listOf("game.exe", "Tool", "x.exe", "relative\\x.exe"), own.map { it.title })
+        assertEquals(listOf("По имени файла", "Вся папка: D:\\Portable\\Tool\\", "D:\\Portable\\x.exe", "Не программа и не папка — снимите отметку"), own.map { it.detail })
+        // Steam's folder, Telegram by name and a file of the browser: their programs' rows, switched on.
+        assertTrue(rows.single { it.title == "Steam" }.isPicked(entries))
+        assertTrue(rows.single { it.title == "Telegram Desktop" }.isPicked(entries))
+        assertTrue(rows.single { it.title == "Яндекс Браузер" }.owns("$local\\Yandex\\YandexBrowser\\Application\\browser.exe"))
+        assertFalse(rows.single { it.title == "Discord" }.isPicked(entries))
+    }
+
+    @Test
+    fun aRowOwnsItsOwnEntriesAndKnowsAFolderOfMoreTakesIt() {
+        val rows = AppRows.build(installed, emptyList(), emptyList())
+        val steam = rows.single { it.title == "Steam" }
+        assertTrue(steam.owns("C:\\Program Files (x86)\\Steam\\"))
+        assertTrue(steam.owns("steam.exe"))
+        assertTrue(steam.owns("c:\\program files (x86)\\steam\\steam.exe"))
+        assertFalse(steam.owns("C:\\Program Files (x86)\\"))
+        // A folder of more (all of the games' folder) takes it: on, but not its own to drop.
+        val games = AppRow("entry:d:\\games\\", "Games", entry = "D:\\Games\\")
+        assertTrue(rows.single { it.title == "Игра" }.isIn("D:\\Игры\\"))
+        assertFalse(games.isIn("D:\\Games\\"))
+        // Its own folder is its own, not a folder of more.
+        assertFalse(steam.isIn("C:\\Program Files (x86)\\Steam\\"))
+        assertTrue(steam.isIn("C:\\Program Files (x86)\\"))
     }
 
     @Test
     fun aGenericProgramWithAnInstallFolderIsPickedAsThatFolder() {
         // Discord's shortcut starts Update.exe, which starts app-1.0.x\Discord.exe: that file alone
         // would leave Discord itself in the VPN with its switch on.
-        val discord = AppRules.folder("$local\\Discord\\")
-        val rows = AppRows.build(emptySet(), running, installed)
-        assertEquals(discord, rows.single { it.title == "Discord" }.pick)
-        val updating = AppRows.build(emptySet(), running + RunningApps.App("Update.exe", "$local\\Discord\\Update.exe"), installed)
-        assertEquals(discord, updating.single { it.name == "Update.exe" }.pick)
+        val rows = AppRows.build(installed, emptyList(), emptyList())
+        assertEquals(AppRules.folder("$local\\Discord\\"), rows.single { it.title == "Discord" }.pick)
+        assertEquals(AppRules.folder("$local\\Discord\\"), AppRows.pickFor("Update.exe", "$local\\Discord\\Update.exe", "$local\\Discord\\"))
         // No install folder known: that file (Yandex Browser is browser.exe itself).
         val yandex = "$local\\Yandex\\YandexBrowser\\Application\\browser.exe"
-        assertEquals(AppRule.Exe(yandex), rows.single { it.name == "browser.exe" }.pick)
-        // Other names: the name, as before; a folder-only row: its folder; a picked row: none (it unpicks).
-        assertEquals(AppRule.Name("Telegram.exe"), rows.single { it.name == "Telegram.exe" }.pick)
+        assertEquals(AppRule.Exe(yandex), AppRows.pickFor("browser.exe", yandex, null))
+        // Other names: the name, as before; a folder-only row: its folder.
+        assertEquals(AppRule.Name("Telegram.exe"), rows.single { it.title == "Telegram Desktop" }.pick)
         assertEquals(AppRule.Name("steam.exe"), rows.single { it.title == "Steam" }.pick)
-        val game = InstalledApps.App("Игра", null, "D:\\Игры\\Игра\\")
-        assertEquals(AppRules.folder("D:\\Игры\\Игра\\"), AppRows.build(emptySet(), emptyList(), listOf(game)).single().pick)
-        assertNull(AppRows.build(setOf("Telegram.exe"), running, installed).single { it.section == AppRow.Section.PICKED }.pick)
+        assertEquals(AppRules.folder("D:\\Игры\\Игра\\"), rows.single { it.title == "Игра" }.pick)
     }
 
     @Test
-    fun searchLooksAtTitlesNamesAndPaths() {
-        assertEquals(listOf("Steam", "steamwebhelper.exe"), AppRows.build(emptySet(), running, installed, " STEAM ").map { it.title }.sorted())
-        assertEquals(listOf("Telegram Desktop"), AppRows.build(emptySet(), running, installed, "telegram.exe").map { it.title })
-        assertEquals(listOf("browser.exe"), AppRows.build(emptySet(), running, installed, "yandex").map { it.title })
-        assertTrue(AppRows.build(emptySet(), running, installed, "nothing like it").isEmpty())
+    fun theOrderIsFixedOnceTheSwitchedOnFirstThenByName() {
+        val picked = setOf("Telegram.exe")
+        val rows = AppRows.build(installed, listOf(browser), picked)
+        fun on(r: AppRow) = r.ru != null || r.isPicked(picked)
+        val order = AppRows.order(rows, ::on)
+        assertEquals(listOf("Telegram Desktop", "Яндекс Браузер", "Discord", "Steam", "Игра"), AppRows.arrange(rows, order).map { it.title })
+        // Switched off later, and a new entry added: the rows stay where they were, the new one comes last.
+        val later = AppRows.build(installed, listOf(browser), setOf("Telegram.exe", "D:\\New\\"))
+        assertEquals(listOf("Telegram Desktop", "Яндекс Браузер", "Discord", "Steam", "Игра", "New"), AppRows.arrange(later, order).map { it.title })
+    }
+
+    @Test
+    fun searchLooksAtNamesAndFileNames() {
+        val rows = AppRows.build(installed, listOf(browser), emptyList())
+        val order = AppRows.order(rows) { false }
+        assertEquals(listOf("Steam"), AppRows.arrange(rows, order, " STEAM ").map { it.title })
+        assertEquals(listOf("Telegram Desktop"), AppRows.arrange(rows, order, "telegram.exe").map { it.title })
+        assertEquals(listOf("Яндекс Браузер"), AppRows.arrange(rows, order, "браузер").map { it.title })
+        assertTrue(AppRows.arrange(rows, order, "nothing like it").isEmpty())
     }
 }

@@ -233,94 +233,107 @@ data class Exclusions(val excluded: Set<String>, val ruBypass: Boolean = true, v
 }
 
 /**
- * A row of the page: a picked entry ([entry]), or a program no picked rule takes yet. [name]:
- * the exe's name ("" for a folder), [path] the exe's path when known, [folder] the folder
- * «Вся папка» picks, [icon] the file or folder whose icon the row shows, [pick] what its switch
- * picks (null for a picked row: its switch unpicks [entry]).
+ * A row of «Исключения приложений»: a Russian program of the preset ([ru]), an installed
+ * program, or an entry of the user's own neither is ([entry]: added with «Добавить
+ * программу» / «Добавить папку», or picked by name earlier). [exe] / [folder]: the program's
+ * file and folder when known; [icon] the file or folder whose icon the row shows; [pick] what
+ * its switch picks; [detail] the line under an entry's name.
  */
 data class AppRow(
-    val section: Section,
+    val key: String,
     val title: String,
-    val detail: String?,
-    val name: String,
-    val path: String?,
-    val folder: String?,
-    val icon: String?,
-    val entry: String? = null,
+    val icon: String? = null,
+    val ru: RuPrograms.Found? = null,
+    val exe: String? = null,
+    val folder: String? = null,
     val pick: AppRule? = null,
+    val entry: String? = null,
+    val detail: String? = null,
 ) {
-    enum class Section { PICKED, RUNNING, INSTALLED }
+    /** The exe's name ("" when not known). */
+    val name: String get() = exe?.let(AppRules::fileName) ?: (entry?.let(AppRules::parse) as? AppRule.Name)?.entry.orEmpty()
 
-    /** Picked by a name other programs have too: «лучше выбрать папку». */
-    val generic: Boolean get() = name.isNotEmpty() && AppRules.isGeneric(name)
+    /** What its switch picks: a Russian program's folders, else [pick]. */
+    val picks: List<AppRule> get() = ru?.entries?.mapNotNull(AppRules::folder) ?: listOfNotNull(pick)
+
+    /** [e] (a picked entry) is this row's own: its switch drops it. */
+    fun owns(e: String): Boolean {
+        ru?.let { return it.owns(e) }
+        entry?.let { return it.equals(e, ignoreCase = true) }
+        return when (val r = AppRules.parse(e)) {
+            null -> false
+            is AppRule.Name -> exe != null && AppRules.fileName(exe).equals(r.entry, ignoreCase = true)
+            is AppRule.Exe -> exe != null && r.entry.equals(exe, ignoreCase = true)
+            is AppRule.Folder -> folder != null && r.entry.equals(folder, ignoreCase = true)
+        }
+    }
+
+    /** [e] is a folder of more that this program is in: it takes the program too, its switch can't drop it. */
+    fun isIn(e: String): Boolean {
+        if (owns(e)) return false
+        ru?.let { return it.isIn(e) }
+        val f = AppRules.parse(e) as? AppRule.Folder ?: return false
+        return (exe ?: folder ?: entry)?.startsWith(f.entry, ignoreCase = true) == true
+    }
+
+    /** Some entry of [picked] takes this program. */
+    fun isPicked(picked: Collection<String>): Boolean = picked.any { owns(it) || isIn(it) }
 }
 
 object AppRows {
     /**
-     * «Выбранные» (every picked entry, by title), then «Запущенные» and «Установленные» that no
-     * picked rule takes; installed ones that are running are shown once, as running. [query]:
-     * a part of the title, name or path, letter case aside.
+     * The page's rows: the Russian programs [found] here (each with the installed programs in
+     * its folders), the other [installed] programs, then [entries] of the user's own no row
+     * takes.
      */
-    fun build(
-        picked: Collection<String>, running: List<RunningApps.App>, installed: List<InstalledApps.App>, query: String = "",
-    ): List<AppRow> {
-        val rules = picked.map { it to AppRules.parse(it) }
-        fun taken(name: String, path: String?) = rules.any { (_, r) -> r != null && AppRules.covers(r, name, path) }
-        fun installedAt(path: String?) = path?.let { p -> installed.firstOrNull { it.exe.equals(p, ignoreCase = true) } }
-        /** The install folder (Windows' lists) the program at [path] is in. */
-        fun installFolderOf(path: String?): String? = path?.let { p ->
-            installed.mapNotNull { it.folder }.filter { p.startsWith(it, ignoreCase = true) }.maxByOrNull { it.length }
+    fun build(installed: List<InstalledApps.App>, found: List<RuPrograms.Found>, entries: Collection<String>): List<AppRow> {
+        fun foundFor(a: InstalledApps.App) =
+            (a.exe ?: a.folder)?.let { p -> found.firstOrNull { f -> f.entries.any { p.startsWith(it, ignoreCase = true) } } }
+        val ruRows = found.map { f ->
+            val exe = f.exe ?: installed.firstOrNull { foundFor(it) == f && it.exe != null }?.exe
+            AppRow("ru:${f.id}", f.label, exe ?: f.entries.first(), ru = f, exe = exe, folder = f.entries.first())
         }
-        /** The install folder the program at [path] is in, else its own. */
-        fun folderOf(path: String?): String? = installFolderOf(path)
-            ?: path?.let { p -> AppRules.programFolder(AppRules.normalize(p).substringBeforeLast('\\'))?.entry }
-        /**
-         * The switch of the program [name] at [path]: [AppRules.forProgram], but a name other
-         * programs have too in a known install folder picks that folder. Such a file is often
-         * the launcher of the program itself, another file there (Discord's Update.exe starts
-         * app-1.0.x\Discord.exe, a game's launcher.exe its game): alone it would leave the
-         * program in the VPN with its switch on.
-         */
-        fun pickFor(name: String, path: String?, installFolder: String?): AppRule =
-            installFolder?.takeIf { AppRules.isGeneric(name) }?.let(AppRules::folder) ?: AppRules.forProgram(name, path)
-
-        val pickedRows = rules.map { (entry, rule) ->
-            when (rule) {
-                is AppRule.Name -> {
-                    val path = running.firstOrNull { it.exe.equals(rule.entry, true) }?.path
-                        ?: installed.firstOrNull { a -> a.exe?.let { AppRules.fileName(it).equals(rule.entry, true) } == true }?.exe
-                    AppRow(AppRow.Section.PICKED, installedAt(path)?.name ?: rule.entry, "По имени файла: ${rule.entry}",
-                        rule.entry, path, folderOf(path), path, entry)
-                }
-                is AppRule.Exe -> AppRow(AppRow.Section.PICKED, installedAt(rule.entry)?.name ?: AppRules.fileName(rule.entry), rule.entry,
-                    AppRules.fileName(rule.entry), rule.entry, folderOf(rule.entry), rule.entry, entry)
-                is AppRule.Folder -> {
-                    val app = installed.firstOrNull { it.folder.equals(rule.entry, ignoreCase = true) }
-                    AppRow(AppRow.Section.PICKED, app?.name ?: AppRules.fileName(rule.entry).ifEmpty { rule.entry }, "Вся папка: ${rule.entry}",
-                        "", null, null, app?.exe ?: rule.entry, entry)
-                }
-                null -> AppRow(AppRow.Section.PICKED, entry, "Не программа и не папка — снимите отметку", "", null, null, null, entry)
-            }
-        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-
-        val runningRows = running.filterNot { taken(it.exe, it.path) }.map { a ->
-            AppRow(AppRow.Section.RUNNING, installedAt(a.path)?.name ?: a.exe, a.path, a.exe, a.path, folderOf(a.path), a.path,
-                pick = pickFor(a.exe, a.path, installFolderOf(a.path)))
-        }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
-
-        val installedRows = installed.filterNot { a ->
-            val exe = a.exe
-            if (exe != null) taken(AppRules.fileName(exe), exe) || running.any { it.path.equals(exe, ignoreCase = true) }
-            else rules.any { (_, r) -> r is AppRule.Folder && a.folder?.startsWith(r.entry, ignoreCase = true) == true }
-        }.map { a ->
+        val appRows = installed.filter { foundFor(it) == null }.map { a ->
             val pick = a.exe?.let { pickFor(AppRules.fileName(it), it, a.folder) } ?: a.folder?.let(AppRules::folder)
-            AppRow(AppRow.Section.INSTALLED, a.name, a.exe ?: a.folder, a.exe?.let(AppRules::fileName).orEmpty(), a.exe, a.folder, a.exe ?: a.folder,
-                pick = pick)
-        }
+            AppRow("app:" + (a.exe ?: a.folder).orEmpty().lowercase(), a.name, a.exe ?: a.folder, exe = a.exe, folder = a.folder, pick = pick)
+        }.distinctBy { it.key }
+        val listed = ruRows + appRows
+        val entryRows = entries.distinctBy { it.lowercase() }.filterNot { e -> listed.any { it.owns(e) } }.map(::entryRow)
+        return listed + entryRows
+    }
 
-        val q = query.trim().lowercase()
-        return (pickedRows + runningRows + installedRows).filter { r ->
-            q.isEmpty() || listOfNotNull(r.title, r.detail, r.name).any { q in it.lowercase() }
+    private fun entryRow(e: String): AppRow {
+        val key = "entry:" + e.lowercase()
+        return when (val rule = AppRules.parse(e)) {
+            is AppRule.Name -> AppRow(key, rule.entry, entry = e, pick = rule, detail = "По имени файла")
+            is AppRule.Exe -> AppRow(key, AppRules.fileName(rule.entry), rule.entry, exe = rule.entry, pick = rule, entry = e, detail = rule.entry)
+            is AppRule.Folder -> AppRow(key, AppRules.fileName(rule.entry), rule.entry, folder = rule.entry, pick = rule, entry = e, detail = "Вся папка: ${rule.entry}")
+            null -> AppRow(key, e, entry = e, detail = "Не программа и не папка — снимите отметку")
         }
+    }
+
+    /**
+     * What the switch of the program [name] at [path] picks: [AppRules.forProgram], but a name
+     * other programs have too in a known install folder picks that folder. Such a file is often
+     * the program's launcher, another file there (Discord's Update.exe starts app-1.0.x\Discord.exe,
+     * a game's launcher.exe its game): alone it would leave the program in the VPN with its
+     * switch on.
+     */
+    fun pickFor(name: String, path: String?, installFolder: String?): AppRule =
+        installFolder?.takeIf { AppRules.isGeneric(name) }?.let(AppRules::folder) ?: AppRules.forProgram(name, path)
+
+    /** The rows' keys in the order the page keeps while open: the switched-on first, then by name (as Android). */
+    fun order(rows: List<AppRow>, on: (AppRow) -> Boolean): List<String> =
+        rows.sortedWith(compareByDescending<AppRow> { on(it) }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }).map { it.key }
+
+    /**
+     * [rows] in [order] (those that came later at the end, as they came) that [query] finds:
+     * a part of the name or the exe's name, letter case aside.
+     */
+    fun arrange(rows: List<AppRow>, order: List<String>, query: String = ""): List<AppRow> {
+        val index = order.withIndex().associate { (i, k) -> k to i }
+        val q = query.trim().lowercase()
+        return rows.withIndex().sortedBy { (i, r) -> index[r.key] ?: (order.size + i) }.map { it.value }
+            .filter { r -> q.isEmpty() || listOf(r.title, r.name).any { q in it.lowercase() } }
     }
 }

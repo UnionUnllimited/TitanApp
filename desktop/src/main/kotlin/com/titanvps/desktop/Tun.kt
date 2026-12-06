@@ -244,23 +244,3 @@ class SingBoxProcess {
         pidFile.delete()
     }
 }
-
-/** Programs for the exclusion list: what is running now (one entry per exe name). */
-object RunningApps {
-    data class App(val exe: String, val path: String)
-
-    private val SYSTEM = setOf(
-        "svchost.exe", "csrss.exe", "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "smss.exe",
-        "dwm.exe", "fontdrvhost.exe", "conhost.exe", "runtimebroker.exe", "sihost.exe", "taskhostw.exe",
-        "ctfmon.exe", "searchindexer.exe", "system", "registry", "dllhost.exe", "wmiprvse.exe",
-        "xray.exe", "sing-box.exe", "naive.exe", "mieru.exe", "titan vps.exe", "java.exe", "javaw.exe",
-    )
-
-    fun list(): List<App> = ProcessHandle.allProcesses().toList()
-        .mapNotNull { p -> p.info().command().orElse(null) }
-        .filter { it.endsWith(".exe", ignoreCase = true) && !it.contains("\\Windows\\", ignoreCase = true) }
-        .map { App(File(it).name, it) }
-        .filter { it.exe.lowercase() !in SYSTEM }
-        .distinctBy { it.exe.lowercase() }
-        .sortedBy { it.exe.lowercase() }
-}

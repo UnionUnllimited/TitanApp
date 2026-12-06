@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +61,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -1915,9 +1917,7 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
             // In both modes: in the system proxy the exclusions work for the programs that use it.
             RowDivider(0.dp)
             SettingsRow(
-                Icons.Default.CallSplit, Brand, "Раздельное туннелирование",
-                (if (state.appsOnly) "Только выбранные программы через VPN" else "Выбранные программы мимо VPN") +
-                    if (state.pickedApps.isNotEmpty()) " · ${state.pickedApps.size}" else "",
+                Icons.Default.CallSplit, Violet, "Раздельное туннелирование", "Какие приложения идут мимо VPN",
                 chevron = true, onClick = { showApps = true },
             )
         }
@@ -2071,89 +2071,95 @@ private fun AboutDialog(state: AppState, onDismiss: () -> Unit) {
 }
 
 /**
- * Programs that bypass the VPN, or (TUN) the only ones that use it. «Выбранные» (by name, one
- * file or a whole folder), then the running programs and the installed ones (Start menu and
- * Windows' list of programs) with their own icons; «Добавить программу» / «Добавить папку» for
- * the rest. In the system proxy: the exclusions only, for the programs that use it.
+ * «Исключения приложений», as on Android: the programs that go around the VPN. «Российские
+ * приложения без VPN» (on by default) takes the Russian programs found on this PC; every
+ * installed program (Windows' lists, with its own icon) has its switch, in an order fixed as the
+ * page opens (the bypassed first) so rows don't jump. Below the list: «Добавить программу» /
+ * «Добавить папку» for programs not in it, and in «Весь компьютер» «Только выбранные». In the
+ * system proxy the list acts on the programs that use it.
  */
 @Composable
 private fun AppsPage(state: AppState, onBack: () -> Unit) {
     val c = Palette.colors
-    var running by remember { mutableStateOf<List<RunningApps.App>>(emptyList()) }
-    /** Null while the Start menu and the registry are still being read (a few seconds). */
-    var installed by remember { mutableStateOf<List<InstalledApps.App>?>(null) }
+    /** Null while Windows' lists are read and the Russian programs looked for (seconds). */
+    var scan by remember { mutableStateOf<InstalledApps.Scan?>(null) }
     var query by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) { running = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { RunningApps.list() } }
-    LaunchedEffect(Unit) { installed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { InstalledApps.list() } }
-    val picked = state.pickedApps
+    DisposableEffect(Unit) {
+        state.appsPageOpen = true
+        onDispose { state.appsPageOpen = false }
+    }
+    LaunchedEffect(Unit) { scan = state.scanPrograms().await() }
     val tun = state.mode == "tun"
     val only = state.appsOnly
-    val rows = remember(picked, running, installed, query) { AppRows.build(picked, running, installed.orEmpty(), query) }
+    val picked = state.pickedApps
+    // The entries shown during this visit: one switched off stays in the list to switch on again.
+    var shown by remember(only) { mutableStateOf(picked) }
+    LaunchedEffect(picked) { shown = shown + picked }
+    val rows = remember(scan, state.ruFound, shown, picked) { scan?.let { AppRows.build(it.apps, state.ruFound, shown + picked) } }
+    fun isOn(row: AppRow): Boolean = row.ru?.takeIf { !only }?.let(state::isRuProgramOn) ?: row.isPicked(picked)
+    // Ordered once, as the list comes: the bypassed first, then by name.
+    val order = remember(rows != null, only) { rows?.let { AppRows.order(it, ::isOn) } }
+    val list = if (rows == null || order == null) null else AppRows.arrange(rows, order, query)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 700.dp).fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircleIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Назад", onBack, size = 40.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("Раздельное туннелирование", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            }
-            if (tun) {
-                SegmentedTabs(
-                    listOf("Все, кроме выбранных" to Icons.Default.CallSplit, "Только выбранные" to Icons.Default.AppRegistration),
-                    if (only) 1 else 0,
-                    { state.changeAppsMode(if (it == 1) "only" else "exclude") },
-                )
+                Text("Исключения приложений", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             }
             Text(
-                (if (only) "Через VPN идут только отмеченные программы. Остальные — напрямую, мимо VPN."
-                else "Отмеченные программы идут в интернет напрямую, мимо VPN. Остальные — через VPN.") +
+                (if (only) "Через VPN идут только включённые программы, все остальные — напрямую, мимо VPN."
+                else "Включённые программы ходят в интернет напрямую, мимо VPN, и не видят его. Это нужно для банков, " +
+                    "маркетплейсов и Госуслуг: с VPN они часто не открываются, просят его выключить или блокируют оплату. " +
+                    "Остальные программы работают через VPN.") +
                     " Изменения применятся при выходе с этой страницы.",
-                fontSize = 12.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+                fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp),
             )
+            if (!tun) ProxyAppsNote(state)
             if (only && picked.isEmpty()) {
                 Text(
-                    "Не отмечена ни одна программа — через VPN сейчас не идёт ничего.",
+                    "Не включена ни одна программа — через VPN сейчас не идёт ничего.",
                     fontSize = 12.sp, color = Red, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 6.dp),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                SearchField(query, { query = it }, Modifier.weight(1f), placeholder = "Поиск программы…")
-                SecondaryButton("Добавить программу", {
-                    val fd = java.awt.FileDialog(null as java.awt.Frame?, "Выберите программу", java.awt.FileDialog.LOAD)
-                    fd.setFilenameFilter { _, name -> name.endsWith(".exe", true) }
-                    fd.file = "*.exe"
-                    fd.isVisible = true
-                    val name = fd.file
-                    if (name != null && name.endsWith(".exe", true)) {
-                        // As on disk, letter case included: the cores compare names and paths case-sensitively.
-                        val path = fd.directory?.let { AppRules.canonical(java.io.File(it, name)) }
-                        state.pickApp(AppRules.forProgram(path?.let(AppRules::fileName) ?: name, path))
-                    }
-                }, Modifier.width(200.dp), icon = Icons.Default.Add, height = 42.dp)
-                SecondaryButton("Добавить папку", {
-                    FolderChooser.choose()?.let { dir -> AppRules.folder(AppRules.canonical(dir))?.let { state.pickApp(it) } }
-                }, Modifier.width(170.dp), icon = Icons.Default.Folder, height = 42.dp)
+            // «Только выбранные» sends everything else direct: the preset has nothing to add there.
+            if (!only) TitanCard {
+                ToggleRow(
+                    Icons.Default.AccountBalance, c.green, "Российские приложения без VPN",
+                    "Включает все сразу: программы Яндекса, VK, MAX, 1С, СБИС, плагины Госуслуг и электронной подписи. " +
+                        "Любую из них можно выключить ниже.",
+                    state.ruAppsBypass, state::changeRuAppsBypass,
+                )
             }
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 8.dp)) {
-                if (!tun) item(key = "banner") { ProxyAppsBanner(state) }
-                for (section in AppRow.Section.entries) {
-                    val list = rows.filter { it.section == section }.distinctBy { appRowKey(it) }
-                    val loading = section == AppRow.Section.INSTALLED && installed == null
-                    if (list.isEmpty() && !loading) continue
-                    item(key = "title-$section") {
-                        SectionTitle(
-                            when (section) {
-                                AppRow.Section.PICKED -> "Выбранные"
-                                AppRow.Section.RUNNING -> "Запущенные"
-                                AppRow.Section.INSTALLED -> "Установленные"
-                            },
+            SearchField(query, { query = it }, Modifier.fillMaxWidth(), placeholder = "Поиск")
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
+                if (list == null) {
+                    item(key = "loading") {
+                        Row(Modifier.fillMaxWidth().padding(24.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Spinner(18.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Ищем установленные программы…", fontSize = 13.sp, color = c.secondary)
+                        }
+                    }
+                } else {
+                    itemsIndexed(list, key = { _, row -> row.key }) { i, row ->
+                        AppRowView(state, row, isOn(row), first = i == 0, last = i == list.lastIndex, russian = !only)
+                    }
+                    if (list.isEmpty()) item(key = "empty") {
+                        Text(
+                            if (query.isBlank()) "Установленные программы не найдены" else "Ничего не нашлось",
+                            fontSize = 13.sp, color = c.secondary, modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp), textAlign = TextAlign.Center,
                         )
                     }
-                    items(list, key = ::appRowKey) { row -> AppRowView(state, row) }
-                    if (loading) item(key = "loading") {
-                        Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Spinner(15.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text("Ищем установленные программы…", fontSize = 13.sp, color = c.secondary)
+                    item(key = "add") { AddProgramButtons(state) }
+                    // Android has no such mode: an extra of «Весь компьютер», at the very end.
+                    if (tun) item(key = "only") {
+                        TitanCard(Modifier.padding(top = 14.dp)) {
+                            ToggleRow(
+                                Icons.Default.AppRegistration, Orange, "Только выбранные",
+                                "Наоборот: через VPN идут только включённые в списке программы, все остальные — напрямую",
+                                state.appsMode == "only",
+                            ) { state.changeAppsMode(if (it) "only" else "exclude") }
                         }
                     }
                 }
@@ -2162,40 +2168,40 @@ private fun AppsPage(state: AppState, onBack: () -> Unit) {
     }
 }
 
-private fun appRowKey(row: AppRow): String = "${row.section}:${row.entry ?: row.path ?: row.folder ?: row.title}".lowercase()
-
 /**
- * One program: its icon, name and path, the switch ([AppRow.pick]); «Вся папка» for an installed
- * program and for a name other programs have too (which also says so), unless the switch takes
- * the folder already.
+ * One program as on Android: its icon, its name, «российское приложение» under one of the
+ * preset's ([russian]: the preset applies), the switch. In one card with the rows next to it
+ * ([first], [last]). An entry of the user's own shows its path; one picked by a name other
+ * programs have too says so, with «Вся папка» where its folder is known.
  */
 @Composable
-private fun AppRowView(state: AppState, row: AppRow) {
+private fun AppRowView(state: AppState, row: AppRow, on: Boolean, first: Boolean, last: Boolean, russian: Boolean) {
     val c = Palette.colors
-    val on = row.section == AppRow.Section.PICKED
-    fun toggle() {
-        if (on) row.entry?.let { state.setAppPicked(it, false) } else row.pick?.let { state.pickApp(it) }
-    }
-    val takesFolder = row.pick is AppRule.Folder
-    val folderChip = row.folder != null && row.name.isNotEmpty() && !takesFolder && (row.generic || row.section == AppRow.Section.INSTALLED)
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.surface)
-            .rowClick { toggle() }.padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppIconView(row.icon, on)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(row.title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            row.detail?.let { Text(it, fontSize = 11.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-            if (row.generic && !takesFolder) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, color = Orange)
+    val top = if (first) 20.dp else 0.dp
+    val bottom = if (last) 20.dp else 0.dp
+    val generic = if (on) state.pickedApps.firstOrNull { e -> row.owns(e) && (AppRules.parse(e) as? AppRule.Name)?.let { AppRules.isGeneric(it.entry) } == true } else null
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(top, top, bottom, bottom)).background(c.surface)) {
+        Row(
+            Modifier.fillMaxWidth().rowClick { state.switchApp(row, !on) }.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIconView(row.icon, on)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(row.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (row.ru != null && russian) Text("российское приложение", fontSize = 11.sp, color = c.secondary)
+                row.detail?.let { Text(it, fontSize = 11.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (generic != null) Text("Так называются и другие программы — лучше выбрать папку", fontSize = 11.sp, color = Orange)
+            }
+            val folder = row.folder
+            if (generic != null && folder != null) {
+                Spacer(Modifier.width(8.dp))
+                FolderChip { AppRules.folder(folder)?.let { state.pickApp(it, instead = generic) } }
+            }
+            Spacer(Modifier.width(12.dp))
+            TitanSwitch(on, { state.switchApp(row, it) })
         }
-        if (folderChip) {
-            Spacer(Modifier.width(8.dp))
-            FolderChip { row.folder?.let(AppRules::folder)?.let { state.pickApp(it, instead = row.entry) } }
-        }
-        Spacer(Modifier.width(10.dp))
-        TitanSwitch(on, { toggle() })
+        if (!last) RowDivider(66.dp)
     }
 }
 
@@ -2208,8 +2214,39 @@ private fun AppIconView(path: String?, on: Boolean) {
         if (path != null && value == null) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { AppIcons.load(path) }
     }
     val bitmap = icon
-    if (bitmap != null) Image(bitmap, null, Modifier.size(34.dp))
-    else IconTile(Icons.Default.AppRegistration, if (on) Brand else Color.Gray, 34.dp)
+    if (bitmap != null) Image(bitmap, null, Modifier.size(36.dp))
+    else IconTile(Icons.Default.AppRegistration, if (on) Brand else Color.Gray, 36.dp)
+}
+
+/**
+ * Below the list, for a program it doesn't have (a portable one, a game with its launcher):
+ * its file or its whole folder, then in the list with a switch.
+ */
+@Composable
+private fun AddProgramButtons(state: AppState) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            "Нет программы в списке? Добавьте её файл или всю её папку — например, игру вместе с лаунчером.",
+            fontSize = 12.sp, lineHeight = 16.sp, color = Palette.colors.secondary, modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Добавить программу", {
+                val fd = java.awt.FileDialog(null as java.awt.Frame?, "Выберите программу", java.awt.FileDialog.LOAD)
+                fd.setFilenameFilter { _, name -> name.endsWith(".exe", true) }
+                fd.file = "*.exe"
+                fd.isVisible = true
+                val name = fd.file
+                if (name != null && name.endsWith(".exe", true)) {
+                    // As on disk, letter case included: the cores compare names and paths case-sensitively.
+                    val path = fd.directory?.let { AppRules.canonical(java.io.File(it, name)) }
+                    state.pickApp(AppRules.forProgram(path?.let(AppRules::fileName) ?: name, path))
+                }
+            }, Modifier.weight(1f), icon = Icons.Default.Add, height = 40.dp)
+            SecondaryButton("Добавить папку", {
+                FolderChooser.choose()?.let { dir -> AppRules.folder(AppRules.canonical(dir))?.let { state.pickApp(it) } }
+            }, Modifier.weight(1f), icon = Icons.Default.Folder, height = 40.dp)
+        }
+    }
 }
 
 @Composable
@@ -2273,35 +2310,27 @@ private object FolderChooser {
 }
 
 /**
- * System proxy: what the list can do there, honestly. Only programs that send their traffic to
- * the system proxy reach xray (whose process rule sends the picked ones direct); the rest go
- * direct anyway. «Весь компьютер» takes every program, and «Только выбранные» is there.
+ * System proxy: what the list can do there, honestly and briefly. Only programs that send their
+ * traffic to the system proxy reach xray (whose process rule sends the excluded ones direct);
+ * the rest go direct anyway. «Весь компьютер» takes every program, and «Только выбранные» is there.
  */
 @Composable
-private fun ProxyAppsBanner(state: AppState) {
+private fun ProxyAppsNote(state: AppState) {
     val c = Palette.colors
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Orange.copy(alpha = 0.12f)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Icon(Icons.Default.Info, null, Modifier.size(20.dp), tint = Orange)
-            Spacer(Modifier.width(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    "В режиме «Системный прокси» список действует только для программ, которые сами используют " +
-                        "системный прокси: браузеров, Telegram, Discord и похожих. Игры, торрент-клиенты и многие " +
-                        "лаунчеры его не используют — они и так идут напрямую, мимо VPN. Чтобы выбирать любые " +
-                        "программы, включите «Весь компьютер».",
-                    fontSize = 13.sp, lineHeight = 18.sp,
-                )
-                Text(
-                    "«Только выбранные» — через VPN идут лишь отмеченные программы — работает в режиме «Весь компьютер»" +
-                        if (state.appsMode == "only") ": там он и выбран, а здесь действует список программ мимо VPN." else ".",
-                    fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary,
-                )
-            }
+    Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Default.Info, null, Modifier.padding(top = 1.dp).size(14.dp), tint = Orange)
+        Spacer(Modifier.width(6.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                "В режиме «Системный прокси» это действует на программы, которые сами используют системный прокси: " +
+                    "браузеры, Telegram, Discord. Остальные и так идут мимо VPN." +
+                    if (state.appsMode == "only") " «Только выбранные» работает в режиме «Весь компьютер»." else "",
+                fontSize = 12.sp, lineHeight = 16.sp, color = c.secondary,
+            )
+            Text(
+                "Включить «Весь компьютер»", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Brand,
+                modifier = Modifier.press(scale = 0.97f) { state.changeMode("tun") },
+            )
         }
-        SecondaryButton("Включить «Весь компьютер»", { state.changeMode("tun") }, icon = Icons.Default.Computer, tint = Orange, height = 40.dp)
     }
 }
