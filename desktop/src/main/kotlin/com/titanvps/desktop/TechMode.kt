@@ -102,12 +102,19 @@ object TechMode {
         .digest("titan-tech:${code.trim()}".toByteArray())
         .joinToString("") { "%02x".format(it) } == CODE_HASH
 
+    /** Where app updates come from (Updater: Yandex Object Storage), whichever bucket the build has. */
+    const val UPDATES_HOST = "https://storage.yandexcloud.net"
+
     val ACCESS = listOf(
         "https://api1.titanvps.su", "https://api2.titanvps.online",
-        "https://github.com", "https://t.me",
+        UPDATES_HOST, "https://t.me",
         "https://www.google.com", "https://www.youtube.com", "https://www.instagram.com",
         "https://ya.ru", "https://vk.com", "https://www.gosuslugi.ru",
     )
+    /** A row of «Доступ»: the host, and what it is for where the host alone doesn't say. */
+    fun accessName(url: String): String =
+        url.removePrefix("https://").let { if (url == UPDATES_HOST) "Обновления ($it)" else it }
+
     private val TRACE = listOf("https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace")
 
     private fun client(proxyPort: Int) = OkHttpClient.Builder()
@@ -364,6 +371,7 @@ private fun deviceRows(state: AppState): List<Pair<String, String>> {
     val info = sub?.info
     return listOf(
         "Версия" to "${System.getProperty("jpackage.app-version") ?: "dev"} (сборка ${Updater.currentBuild})",
+        "Обновления" to if (Updater.source != null) "Yandex Object Storage" else "нет в этой сборке",
         "Платформа" to "Windows desktop · Java ${System.getProperty("java.version")}",
         "ОС" to "${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")})",
         "Устройство" to TechMode.deviceModel(),
@@ -442,7 +450,7 @@ private fun newsRows(state: AppState): List<Pair<String, String>> {
 private fun accessRows(state: AppState, c: TechChecks): List<Pair<String, String>> {
     val vpn = state.localProxyPort > 0 || c.accessVpn.isNotEmpty()
     return TechMode.ACCESS.map { url ->
-        url.removePrefix("https://") to (c.access[url] ?: if (c.accessRunning) "…" else "—") +
+        TechMode.accessName(url) to (c.access[url] ?: if (c.accessRunning) "…" else "—") +
             if (vpn) "   |   VPN: ${c.accessVpn[url] ?: if (c.accessRunning) "…" else "—"}" else ""
     }
 }
