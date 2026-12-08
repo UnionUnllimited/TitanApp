@@ -925,7 +925,7 @@ class AppState {
                         fun startCore(socks: Int) =
                             core.start(
                                 XrayConfigs.buildProxyConfig(
-                                    prepared, socks, http, logDir, server.proxyTag, metrics,
+                                    prepared, socks, http, logDir, metrics,
                                     sniffingEnable = sub.info.sniffing, accessLog = techMode, bypassApps = split.xrayBypass(useTun),
                                 ),
                                 geo,

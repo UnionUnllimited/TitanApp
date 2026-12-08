@@ -154,7 +154,7 @@ class ExclusionsTest {
         ).single()
         val proxySplit = AppSplit.of(false, "exclude", Exclusions(own).effective(found), emptyList())
         val xray = XrayConfigs.buildProxyConfig(
-            server.xrayJson, 10801, 10802, "C:/logs", server.proxyTag, 10803, bypassApps = proxySplit.xrayBypass(tun = false),
+            server.xrayJson, 10801, 10802, "C:/logs", 10803, bypassApps = proxySplit.xrayBypass(tun = false),
         )
         val xrayRules = JSONObject(xray).getJSONObject("routing").getJSONArray("rules")
         val process = (0 until xrayRules.length()).map { xrayRules.getJSONObject(it) }.single { it.has("process") }

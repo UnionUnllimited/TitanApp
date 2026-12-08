@@ -46,7 +46,7 @@ class SplitSamplesTest {
     ).single()
 
     private fun xray(bypass: List<String>) = XrayConfigs.buildProxyConfig(
-        server.xrayJson, 10801, 10802, logDir, server.proxyTag, 10803, sniffingEnable = null, accessLog = false, bypassApps = bypass,
+        server.xrayJson, 10801, 10802, logDir, 10803, sniffingEnable = null, accessLog = false, bypassApps = bypass,
     )
 
     @Test

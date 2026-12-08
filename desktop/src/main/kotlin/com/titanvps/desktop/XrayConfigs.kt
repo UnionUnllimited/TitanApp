@@ -100,7 +100,7 @@ object XrayConfigs {
      * programs that go direct; empty in TUN, where every connection comes from sing-box.exe.
      */
     fun buildProxyConfig(
-        serverJson: String, socksPort: Int, httpPort: Int, logDir: String, proxyTag: String? = null, metricsPort: Int = 0,
+        serverJson: String, socksPort: Int, httpPort: Int, logDir: String, metricsPort: Int = 0,
         sniffingEnable: Boolean? = null, accessLog: Boolean = false, bypassApps: Collection<String> = emptyList(),
     ): String {
         val cfg = JSONObject(serverJson)
@@ -108,7 +108,7 @@ object XrayConfigs {
         val sniffing = if (sniffingEnable == false) {
             // «sniffing-enable: 0»: the core sees only the IP a TUN app dialed, so the panel's
             // domain rules (and the YouTube QUIC block below) no longer match TUN traffic; its IP
-            // rules still do. The system proxy's targets stay names (HTTP CONNECT), as do updates.
+            // rules still do. The system proxy's targets stay names (HTTP CONNECT).
             JSONObject().put("enabled", false)
         } else {
             panelSniffing?.put("enabled", true)
@@ -149,17 +149,9 @@ object XrayConfigs {
                 .put("domain", JSONArray(YOUTUBE_DOMAINS.map { "domain:$it" }))
                 .put("outboundTag", blockTag)
         )
-        // App updates come from GitHub: always through the VPN, whatever the panel routes direct.
-        if (proxyTag != null) {
-            updated.put(
-                JSONObject().put("type", "field")
-                    .put("domain", JSONArray().put("domain:github.com").put("domain:githubusercontent.com").put("domain:githubassets.com"))
-                    .put("outboundTag", proxyTag)
-            )
-        }
         // Programs that bypass the VPN: xray looks up which program opened each connection to our
-        // local inbounds (a browser, Telegram: those that use the system proxy). After the GitHub
-        // rule, before the panel's: they go direct whatever the panel routes.
+        // local inbounds (a browser, Telegram: those that use the system proxy). After the QUIC
+        // block, before the panel's: they go direct whatever the panel routes.
         val bypass = bypassApps.mapNotNull(AppRules::parse).filterNot(AppRules::isOurs).map(AppRules::xrayProcess).distinct()
         if (bypass.isNotEmpty()) {
             if ((0 until outbounds.length()).none { outbounds.optJSONObject(it)?.optString("tag") == DIRECT_TAG }) {

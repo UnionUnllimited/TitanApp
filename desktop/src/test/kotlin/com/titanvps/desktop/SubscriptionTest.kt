@@ -221,7 +221,7 @@ class SubscriptionTest {
     ).single()
 
     private fun build(sniffing: Boolean? = null, accessLog: Boolean = false, json: String = server.xrayJson, bypass: List<String> = emptyList()) =
-        JSONObject(XrayConfigs.buildProxyConfig(json, 10801, 10802, "C:/logs", "proxy", 0, sniffing, accessLog, bypass))
+        JSONObject(XrayConfigs.buildProxyConfig(json, 10801, 10802, "C:/logs", 0, sniffing, accessLog, bypass))
 
     private fun JSONObject.inboundSniffing(i: Int) = getJSONArray("inbounds").getJSONObject(i).getJSONObject("sniffing")
 
@@ -251,12 +251,22 @@ class SubscriptionTest {
         val outbounds = cfg.getJSONArray("outbounds")
         val added = (0 until outbounds.length()).map { outbounds.getJSONObject(it) }.single { it.optString("protocol") == "blackhole" }
         assertEquals(added.getString("tag"), block.getString("outboundTag"))
-        // Then the GitHub rule, then the panel's (bound to our inbounds now).
-        assertEquals("proxy", rules.getJSONObject(1).getString("outboundTag"))
-        assertEquals(listOf("socks-in", "http-in"), rules.getJSONObject(2).getJSONArray("inboundTag").toList())
-        assertEquals(3, rules.length())
+        // Then the panel's (bound to our inbounds now).
+        assertEquals(listOf("socks-in", "http-in"), rules.getJSONObject(1).getJSONArray("inboundTag").toList())
+        assertEquals(2, rules.length())
         // The proxy outbound stays the first (Xray's default).
         assertEquals("proxy", outbounds.getJSONObject(0).getString("tag"))
+    }
+
+    @Test
+    fun appUpdatesHaveNoRuleOfTheirOwn() {
+        // Updates come straight from the storage (Updater), not through the VPN: no rule sends
+        // any host of theirs to the proxy, whatever the panel routes.
+        for (cfg in listOf(build(), build(bypass = listOf("game.exe")))) {
+            val text = cfg.getJSONObject("routing").toString()
+            assertFalse(text, "github" in text)
+            assertFalse(text, "yandexcloud" in text)
+        }
     }
 
     @Test
@@ -282,20 +292,20 @@ class SubscriptionTest {
     private fun JSONObject.outbounds() = getJSONArray("outbounds").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
 
     @Test
-    fun excludedProgramsGoDirectAfterGithubBeforeThePanel() {
+    fun excludedProgramsGoDirectAfterQuicBeforeThePanel() {
         val cfg = build(bypass = listOf("Telegram.exe", "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "D:\\Игры\\"))
         val rules = cfg.getJSONObject("routing").getJSONArray("rules")
-        assertEquals(4, rules.length())
-        // YouTube's QUIC, GitHub through the VPN, then ours, then the panel's.
-        assertTrue(rules.getJSONObject(1).getJSONArray("domain").toList().contains("domain:github.com"))
-        val bypass = rules.getJSONObject(2)
+        assertEquals(3, rules.length())
+        // YouTube's QUIC, then ours, then the panel's.
+        assertEquals("udp", rules.getJSONObject(0).getString("network"))
+        val bypass = rules.getJSONObject(1)
         assertEquals(
             listOf("Telegram", "C:/Program Files/Google/Chrome/Application/chrome.exe", "D:/Игры/"),
             bypass.getJSONArray("process").toList(),
         )
         assertEquals(XrayConfigs.DIRECT_TAG, bypass.getString("outboundTag"))
         assertEquals(setOf("type", "process", "outboundTag"), bypass.keySet())
-        assertTrue(rules.getJSONObject(3).getJSONArray("domain").toList().contains("geosite:category-ru"))
+        assertTrue(rules.getJSONObject(2).getJSONArray("domain").toList().contains("geosite:category-ru"))
         // Our own freedom outbound, once, after the proxy (still the first: Xray's default).
         val direct = cfg.outbounds().filter { it.optString("tag") == XrayConfigs.DIRECT_TAG }
         assertEquals(1, direct.size)
@@ -308,7 +318,7 @@ class SubscriptionTest {
         // Nothing picked (or ours only): no rule, no outbound, the config as before.
         for (bypass in listOf(emptyList(), listOf("xray.exe", "Titan VPS.exe", "relative\\x.exe"))) {
             val cfg = build(bypass = bypass)
-            assertEquals(3, cfg.getJSONObject("routing").getJSONArray("rules").length())
+            assertEquals(2, cfg.getJSONObject("routing").getJSONArray("rules").length())
             assertTrue(cfg.outbounds().none { it.optString("tag") == XrayConfigs.DIRECT_TAG })
         }
         // A config that has it already (as a panel could): not a second one.
@@ -317,7 +327,7 @@ class SubscriptionTest {
         }.toString()
         val cfg = build(json = json, bypass = listOf("game.exe", "game.exe"))
         assertEquals(1, cfg.outbounds().count { it.optString("tag") == XrayConfigs.DIRECT_TAG })
-        assertEquals(listOf("game"), cfg.getJSONObject("routing").getJSONArray("rules").getJSONObject(2).getJSONArray("process").toList())
+        assertEquals(listOf("game"), cfg.getJSONObject("routing").getJSONArray("rules").getJSONObject(1).getJSONArray("process").toList())
     }
 
     @Test
