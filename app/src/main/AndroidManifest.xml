@@ -10,7 +10,7 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Android 16: the VPN notification may be promoted to a Live Update. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-    <!-- In-app updates from GitHub Releases. -->
+    <!-- In-app updates (Updater). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Автоподключение after boot / wake-up. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

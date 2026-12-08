@@ -763,14 +763,14 @@ class TitanVpnService : VpnService() {
         }
     }
 
-    /** While connected: look for a new app version (through the VPN) and notify once per version. */
+    /** While connected: look for a new app version (straight from the update storage) and notify once per version. */
     private fun watchUpdates() {
         updateJob?.cancel()
         updateJob = scope.launch {
             delay(15_000)
             while (true) {
                 runCatching {
-                    val release = com.titanvps.app.data.Updater(this@TitanVpnService) {}.findNewer()
+                    val release = com.titanvps.app.data.Updater(this@TitanVpnService).findNewer()
                     val prefs = getSharedPreferences("updates", MODE_PRIVATE)
                     if (release != null && prefs.getInt("notified", 0) < release.versionCode) {
                         notifyUpdate(release.versionName)

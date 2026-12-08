@@ -6,6 +6,13 @@ plugins {
 
 fun prop(name: String): String = providers.gradleProperty(name).get()
 
+// In-app updates: https://storage.yandexcloud.net/<bucket>, set by CI from the YC_S3_BUCKET variable
+// (.github/workflows/android.yml). Empty: this build has no update source and says so.
+val updatesUrl: String = providers.environmentVariable("TITAN_UPDATES_URL").orNull?.trim()?.trimEnd('/').orEmpty()
+require(updatesUrl.isEmpty() || Regex("""https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*""").matches(updatesUrl)) {
+    "TITAN_UPDATES_URL must be an https URL like https://storage.yandexcloud.net/<bucket>"
+}
+
 android {
     namespace = "com.titanvps.app"
     compileSdk = 36
@@ -21,6 +28,7 @@ android {
 
         buildConfigField("String", "SUB_HOSTS", "\"${prop("titan.subHosts")}\"")
         buildConfigField("String", "TELEGRAM_URL", "\"${prop("titan.telegramUrl")}\"")
+        buildConfigField("String", "UPDATES_URL", "\"$updatesUrl\"")
         manifestPlaceholders["appLinkHost"] = prop("titan.appLinkHost")
     }
 

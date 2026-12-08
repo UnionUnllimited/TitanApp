@@ -457,12 +457,6 @@ internal fun UpdateDialog(viewModel: MainViewModel) {
     val close = { viewModel.dismissUpdate() }
     when (val st = state) {
         com.titanvps.app.data.Updater.State.Idle -> Unit
-        com.titanvps.app.data.Updater.State.ConnectingVpn -> TitanAlertDialog(
-            onDismissRequest = close,
-            title = { Text("Обновление") },
-            text = { Text("Включаем VPN — обновление скачивается только через него…") },
-            confirmButton = {},
-        )
         is com.titanvps.app.data.Updater.State.NeedPermission -> TitanAlertDialog(
             onDismissRequest = close,
             title = { Text("Разрешите установку") },
@@ -487,9 +481,9 @@ internal fun UpdateDialog(viewModel: MainViewModel) {
             title = { Text("Доступна версия ${st.release.versionName}") },
             text = {
                 Text(
-                    "Сейчас установлена ${BuildConfig.VERSION_NAME}. Обновление скачается через VPN (он включится сам)" +
+                    "Сейчас установлена ${BuildConfig.VERSION_NAME}. Обновление" +
                         (if (st.release.sizeBytes > 0) " (${st.release.sizeBytes / 1024 / 1024} МБ)" else "") +
-                        " и установится поверх, настройки сохранятся."
+                        " скачается и установится поверх, настройки сохранятся."
                 )
             },
             confirmButton = { DialogButton("Обновить", { viewModel.downloadUpdate(st.release) }, bold = true) },
@@ -505,7 +499,7 @@ internal fun UpdateDialog(viewModel: MainViewModel) {
                         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     )
                     Text(
-                        "${(st.progress * 100).toInt()}% · через VPN. Не закрывайте приложение",
+                        "${(st.progress * 100).toInt()}%. Не закрывайте приложение",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

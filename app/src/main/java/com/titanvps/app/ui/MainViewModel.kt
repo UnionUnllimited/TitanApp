@@ -42,8 +42,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val favorites = settings.favorites
     val onMobile = TitanApp.get(app).network.onMobile
 
-    // Updates turn the VPN on themselves (through MainActivity, which handles the VPN prompt).
-    private val updater = com.titanvps.app.data.Updater(app) { _connectRequests.trySend(Unit) }
+    private val updater = com.titanvps.app.data.Updater(app)
     val update = updater.state
     fun checkUpdate() = viewModelScope.launch { updater.check() }
     fun downloadUpdate(r: com.titanvps.app.data.Updater.Release) = viewModelScope.launch { updater.downloadAndInstall(r) }

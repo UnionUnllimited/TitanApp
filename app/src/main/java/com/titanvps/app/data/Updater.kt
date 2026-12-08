@@ -5,31 +5,72 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.titanvps.app.BuildConfig
-import com.titanvps.app.vpn.VpnState
-import com.titanvps.app.vpn.VpnStatus
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import org.json.JSONObject
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Updates from GitHub Releases, downloaded only while our VPN is on and only through
- * it (via the core's local proxy, see [com.titanvps.app.vpn.LocalProxy]).
+ * In-app updates from the update storage (Yandex Object Storage, the contract is in
+ * [UpdateManifest]), straight over the phone's own network: the storage is reachable without the
+ * VPN, and our app is left out of its own tunnel anyway. An APK is installed only once its size
+ * and SHA-256 match the manifest; one that doesn't is deleted.
+ *
+ * [manifestUrl] null: this build has no update source (BuildConfig.UPDATES_URL empty), and the
+ * update dialog says so. The Android side ([Device]) is apart, so the rest runs in unit tests.
  */
-class Updater(private val context: Context, private val requestVpn: () -> Unit) {
+class Updater internal constructor(
+    private val manifestUrl: HttpUrl?,
+    private val installed: Int,
+    private val abis: List<String>,
+    private val dir: () -> File,
+    private val device: Device,
+    private val client: OkHttpClient = defaultClient,
+    private val log: (String, Throwable) -> Unit = { _, _ -> },
+) {
 
-    data class Release(val versionCode: Int, val versionName: String, val apkUrl: String, val sizeBytes: Long)
+    constructor(context: Context) : this(
+        manifestUrl = UpdateManifest.manifestUrl(BuildConfig.UPDATES_URL),
+        installed = BuildConfig.VERSION_CODE,
+        abis = Build.SUPPORTED_ABIS.toList(),
+        dir = { File(context.applicationContext.getExternalFilesDir(null), "update") },
+        device = AndroidDevice(context.applicationContext),
+        log = { message, e -> Log.w("Titan", message, e) },
+    )
+
+    /** What only Android does: the "install unknown apps" permission and the installer. */
+    interface Device {
+        fun canInstall(): Boolean
+        fun openInstallPermission()
+        fun install(apk: File)
+    }
+
+    data class Release(
+        val versionCode: Int,
+        val versionName: String,
+        val apkUrl: HttpUrl,
+        /** 0: not given in the manifest. */
+        val sizeBytes: Long,
+        val sha256: String,
+    )
 
     sealed interface State {
         data object Idle : State
-        data object ConnectingVpn : State
         data object Checking : State
         data object UpToDate : State
         data class Available(val release: Release) : State
@@ -42,163 +83,192 @@ class Updater(private val context: Context, private val requestVpn: () -> Unit) 
     private val _state = MutableStateFlow<State>(State.Idle)
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private val dir = File(context.getExternalFilesDir(null), "update").apply { mkdirs() }
+    /** A check or a download is running: another tap (or the notification) meanwhile starts nothing. */
+    private val busy = AtomicBoolean(false)
 
     fun reset() { _state.value = State.Idle }
 
     suspend fun check() {
-        if (!ensureVpn()) return
-        _state.value = State.Checking
-        _state.value = runCatching {
-            val file = download(LATEST_URL, "latest.json", json = true) { }
-            parse(file.readText())
-        }.fold(
-            onSuccess = { r -> if (r != null && r.versionCode > BuildConfig.VERSION_CODE) State.Available(r) else State.UpToDate },
-            onFailure = { State.Error("Не удалось проверить обновление. Попробуйте позже") },
-        )
+        if (!busy.compareAndSet(false, true)) return
+        try {
+            val url = manifestUrl
+            if (url == null) {
+                _state.value = State.Error(UNAVAILABLE)
+                return
+            }
+            _state.value = State.Checking
+            _state.value = try {
+                latest(url)?.let { State.Available(it) } ?: State.UpToDate
+            } catch (e: CancellationException) {
+                _state.value = State.Idle
+                throw e
+            } catch (e: Exception) {
+                log("update check failed", e)
+                State.Error(CHECK_FAILED)
+            }
+        } finally {
+            busy.set(false)
+        }
     }
 
-    /** Newer release than the installed one, or null. Needs the VPN; no UI state. */
-    suspend fun findNewer(): Release? {
-        if (!vpnOn()) return null
-        val r = parse(download(LATEST_URL, "latest-bg.json", json = true) { }.readText())
-        return r?.takeIf { it.versionCode > BuildConfig.VERSION_CODE }
-    }
+    /** A release newer than the installed one, or null (also when the build has no update source). No UI state. */
+    suspend fun findNewer(): Release? = manifestUrl?.let { latest(it) }
 
     suspend fun downloadAndInstall(release: Release) {
-        // Permission first, so nothing is downloaded in vain.
-        if (!canInstall()) {
-            openInstallPermission()
-            _state.value = State.NeedPermission(release)
-            return
-        }
-        if (!ensureVpn()) return
-        _state.value = State.Downloading(0f)
-        runCatching {
-            val apk = download(release.apkUrl, "titan-vps-${release.versionCode}.apk", json = false) {
-                _state.value = State.Downloading(it)
+        if (!busy.compareAndSet(false, true)) return
+        try {
+            // Permission first, so nothing is downloaded in vain.
+            if (!device.canInstall()) {
+                runCatching { device.openInstallPermission() }
+                _state.value = State.NeedPermission(release)
+                return
             }
-            install(apk)
-            _state.value = State.Idle
-        }.onFailure {
-            _state.value = State.Error("Не удалось скачать обновление. Проверьте подключение и попробуйте ещё раз")
+            _state.value = State.Downloading(0f)
+            val apk = try {
+                download(release) { _state.value = State.Downloading(it) }
+            } catch (e: CancellationException) {
+                _state.value = State.Idle
+                throw e
+            } catch (e: Exception) {
+                log("update download failed: ${release.apkUrl}", e)
+                _state.value = State.Error(if (e is IntegrityException) CORRUPT else DOWNLOAD_FAILED)
+                return
+            }
+            _state.value = try {
+                device.install(apk)
+                State.Idle
+            } catch (e: Exception) {
+                log("update install failed", e)
+                State.Error(INSTALL_FAILED)
+            }
+        } finally {
+            busy.set(false)
         }
     }
 
-    fun canInstall(): Boolean = Build.VERSION.SDK_INT < 26 || context.packageManager.canRequestPackageInstalls()
+    fun canInstall(): Boolean = device.canInstall()
 
-    fun openInstallPermission() {
-        if (Build.VERSION.SDK_INT < 26) return
+    fun openInstallPermission() = device.openInstallPermission()
+
+    /** The manifest's release if it is newer than the installed app; throws when it can't be read. */
+    private suspend fun latest(url: HttpUrl): Release? = withContext(Dispatchers.IO) {
+        val manifest = UpdateManifest.parse(fetchManifest(url)) ?: throw IOException("not an update manifest")
+        if (!UpdateManifest.isNewer(manifest, installed)) return@withContext null
+        val apk = UpdateManifest.pick(manifest, abis) ?: throw IOException("no APK for ${abis.firstOrNull()}")
+        val apkUrl = UpdateManifest.resolve(url, apk.file) ?: throw IOException("bad APK path")
+        Release(manifest.versionCode, manifest.versionName, apkUrl, apk.size, apk.sha256)
+    }
+
+    private fun fetchManifest(url: HttpUrl): ByteArray {
+        val request = Request.Builder().url(url)
+            .header("User-Agent", UserAgent.titan)
+            .header("Accept", "application/json")
+            // Rewritten in place by every release: never an older copy from a cache on the way.
+            .header("Cache-Control", "no-cache")
+            .build()
+        client.newCall(request).execute().use { r ->
+            if (r.code != 200) throw IOException("HTTP ${r.code}")
+            val source = r.body.source()
+            if (source.request(UpdateManifest.MAX_BYTES + 1L)) throw IOException("not an update manifest: too big")
+            return source.readByteArray()
+        }
+    }
+
+    /** The APK, checked against the manifest, in [dir]; on any failure nothing is left there. */
+    private suspend fun download(r: Release, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+        val folder = dir().apply { mkdirs() }
+        // Only this attempt's APK stays: older ones and broken attempts go.
+        folder.listFiles()?.forEach { it.delete() }
+        val target = File(folder, "titan-vps-${r.versionCode}.apk")
+        val part = File(folder, "${target.name}.part")
+        try {
+            fetchApk(r, part, onProgress)
+            if (!part.renameTo(target)) throw IOException("rename failed")
+            target
+        } catch (e: Throwable) {
+            part.delete()
+            target.delete()
+            throw e
+        }
+    }
+
+    private suspend fun fetchApk(r: Release, part: File, onProgress: (Float) -> Unit) {
+        val request = Request.Builder().url(r.apkUrl).header("User-Agent", UserAgent.titan).build()
+        client.newCall(request).execute().use { resp ->
+            if (resp.code != 200) throw IOException("HTTP ${resp.code}")
+            val declared = resp.body.contentLength()
+            if (r.sizeBytes > 0 && declared >= 0 && declared != r.sizeBytes) {
+                throw IntegrityException("$declared bytes, the manifest says ${r.sizeBytes}")
+            }
+            val limit = if (r.sizeBytes > 0) r.sizeBytes else UpdateManifest.MAX_APK_BYTES
+            val total = if (r.sizeBytes > 0) r.sizeBytes else declared
+            val digest = MessageDigest.getInstance("SHA-256")
+            var done = 0L
+            var lastReport = 0L
+            resp.body.byteStream().use { input ->
+                part.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        done += n
+                        if (done > limit) throw IntegrityException("more than $limit bytes")
+                        digest.update(buf, 0, n)
+                        out.write(buf, 0, n)
+                        val now = System.currentTimeMillis()
+                        if (total > 0 && now - lastReport > 250) {
+                            lastReport = now
+                            onProgress((done.toFloat() / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            }
+            if (r.sizeBytes > 0 && done != r.sizeBytes) throw IntegrityException("$done bytes, the manifest says ${r.sizeBytes}")
+            val sha256 = digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            if (sha256 != r.sha256) throw IntegrityException("SHA-256 $sha256, the manifest says ${r.sha256}")
+        }
+    }
+
+    /** The download isn't the file the manifest describes. */
+    private class IntegrityException(message: String) : IOException(message)
+
+    companion object {
+        const val UNAVAILABLE = "В этой сборке проверка обновлений недоступна"
+        const val CHECK_FAILED = "Не удалось проверить обновление. Попробуйте позже"
+        const val DOWNLOAD_FAILED = "Не удалось скачать обновление. Проверьте подключение и попробуйте ещё раз"
+        const val CORRUPT = "Файл обновления скачался с ошибкой и удалён. Попробуйте ещё раз"
+        const val INSTALL_FAILED = "Не удалось открыть установку обновления. Попробуйте ещё раз"
+
+        /** Straight to the update storage: no redirect to anywhere else, no cache. */
+        internal val defaultClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+        }
+    }
+}
+
+private class AndroidDevice(private val context: Context) : Updater.Device {
+
+    override fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    override fun openInstallPermission() {
         context.startActivity(
             Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }
 
-    private fun install(apk: File) {
+    override fun install(apk: File) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", apk)
         context.startActivity(
             Intent(Intent.ACTION_VIEW)
                 .setDataAndType(uri, "application/vnd.android.package-archive")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         )
-    }
-
-    /** Turns the VPN on by itself if needed and waits for it; updates only go through it. */
-    private suspend fun ensureVpn(): Boolean {
-        if (vpnOn()) return true
-        _state.value = State.ConnectingVpn
-        requestVpn()
-        val ok = withTimeoutOrNull(45_000) {
-            while (!vpnOn()) {
-                if (VpnStatus.state.value is VpnState.Error) return@withTimeoutOrNull false
-                delay(300)
-            }
-            true
-        } ?: false
-        if (!ok) _state.value = State.Error(NEED_VPN)
-        return ok
-    }
-
-    private fun vpnOn() = VpnStatus.state.value is VpnState.Connected && VpnStatus.localProxy != null
-
-    /**
-     * Downloads through the core's local HTTP proxy, i.e. through the server: our app is
-     * excluded from its own tunnel, so a direct request would bypass the VPN.
-     */
-    private suspend fun download(url: String, name: String, json: Boolean, onProgress: (Float) -> Unit): File =
-        withContext(Dispatchers.IO) {
-            val lp = VpnStatus.localProxy ?: error("vpn off")
-            val credential = okhttp3.Credentials.basic(lp.user, lp.password)
-            val client = okhttp3.OkHttpClient.Builder()
-                .proxy(java.net.Proxy(java.net.Proxy.Type.HTTP, java.net.InetSocketAddress("127.0.0.1", lp.port)))
-                // Preemptive and on 407: Xray's HTTP inbound wants Basic auth.
-                .proxyAuthenticator { _, response ->
-                    response.request.newBuilder().header("Proxy-Authorization", credential).build()
-                }
-                .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-            val request = okhttp3.Request.Builder().url(url)
-                .header("User-Agent", UserAgent.titan)
-                .apply { if (json) header("Accept", "application/vnd.github+json") }
-                .build()
-            val target = File(dir, name).apply { delete() }
-            val tmp = File(dir, "$name.part").apply { delete() }
-            try {
-                client.newCall(request).execute().use { resp ->
-                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    val total = resp.body.contentLength()
-                    resp.body.byteStream().use { input ->
-                        tmp.outputStream().use { out ->
-                            val buf = ByteArray(64 * 1024)
-                            var done = 0L
-                            var lastReport = 0L
-                            while (true) {
-                                val n = input.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                done += n
-                                if (total > 0 && System.currentTimeMillis() - lastReport > 250) {
-                                    lastReport = System.currentTimeMillis()
-                                    onProgress((done.toFloat() / total).coerceIn(0f, 1f))
-                                }
-                                // VPN turned off mid-way: stop instead of going around it.
-                                if (!vpnOn()) error("vpn off")
-                            }
-                        }
-                    }
-                }
-                if (!tmp.renameTo(target)) error("rename failed")
-                target
-            } catch (e: Exception) {
-                android.util.Log.w("Titan", "update download failed: $url", e)
-                tmp.delete()
-                throw e
-            } finally {
-                client.connectionPool.evictAll()
-                client.dispatcher.executorService.shutdown()
-            }
-        }
-
-    /** GitHub "latest release": tag android-<versionCode>, one APK per CPU type. */
-    private fun parse(body: String): Release? {
-        val o = JSONObject(body)
-        val code = o.optString("tag_name").removePrefix("android-").toIntOrNull() ?: return null
-        val assets = o.optJSONArray("assets") ?: return null
-        val byName = (0 until assets.length()).map { assets.getJSONObject(it) }.associateBy { it.optString("name") }
-        val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
-        val preferred = when {
-            abi.startsWith("arm64") -> "titan-vps-arm64.apk"
-            abi.startsWith("armeabi") -> "titan-vps-armv7.apk"
-            else -> "titan-vps-universal.apk"
-        }
-        val asset = byName[preferred] ?: byName["titan-vps-universal.apk"] ?: return null
-        return Release(code, "0.1.$code", asset.getString("browser_download_url"), asset.optLong("size"))
-    }
-
-    companion object {
-        private const val LATEST_URL = "https://api.github.com/repos/UnionUnllimited/TitanApp/releases/latest"
-        const val NEED_VPN = "Не удалось включить VPN. Обновление скачивается только через VPN — подключитесь и попробуйте ещё раз"
     }
 }
