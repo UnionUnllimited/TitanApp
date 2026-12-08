@@ -118,7 +118,7 @@ internal fun HomeScreen(
     val favorites by viewModel.favorites.collectAsState()
     val mobileNet by viewModel.onMobile.collectAsState()
     val techMode by viewModel.techMode.collectAsState()
-    // «Новогоднее оформление» (ui/newyear): its greeting while on; the snow and the garland with it.
+    // «Новогоднее оформление» (ui/newyear): its greeting while on; the snow, the garland and the knob's snow with it.
     val greeting = rememberNewYearGreeting()
     val clearings = remember { SnowClearings() }
     // Bypass servers: mobile internet only, any network in Технический режим.
@@ -171,7 +171,7 @@ internal fun HomeScreen(
         }
         if (expired) item(key = "home:expired") { ExpiredBanner { viewModel.openCabinet(CabinetActivity.TAB_TARIFFS) } }
         // Room round the slider for its glow.
-        item(key = "home:slider") { PowerSlider(state, onToggle, Modifier.padding(vertical = 6.dp)) }
+        item(key = "home:slider") { PowerSlider(state, onToggle, Modifier.padding(vertical = 6.dp), snowCap = greeting != null) }
         item(key = "home:status") {
             StatusBlock(
                 state = state,
