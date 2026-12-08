@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -478,10 +479,12 @@ internal fun ServerRow(
                     )
                     .swipeActions(favorite, onFavorite, onPing)
                     .semantics { this.selected = selected }
+                    // Opaque, faded or tinted as it is: in season the snow behind Главная stays behind it.
+                    .then(if (locked) Modifier.background(palette.background, shape) else Modifier)
                     .alpha(if (locked) 0.45f else 1f)
                     .heightIn(min = 60.dp)
                     .clip(shape)
-                    .background(if (selected) palette.primary.copy(alpha = 0.08f) else palette.surface)
+                    .background(if (selected) palette.primary.copy(alpha = 0.08f).compositeOver(palette.background) else palette.surface)
                     .then(if (selected) Modifier.border(1.5.dp, palette.primary, shape) else Modifier)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),

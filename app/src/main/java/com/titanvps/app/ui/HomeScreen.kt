@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -75,6 +76,13 @@ import com.titanvps.app.ui.kit.ToastKind
 import com.titanvps.app.ui.kit.Toasts
 import com.titanvps.app.ui.kit.pressable
 import com.titanvps.app.ui.kit.rememberHaptics
+import com.titanvps.app.ui.newyear.GarlandRoom
+import com.titanvps.app.ui.newyear.NewYearBackdrop
+import com.titanvps.app.ui.newyear.NewYearGreeting
+import com.titanvps.app.ui.newyear.SnowClearings
+import com.titanvps.app.ui.newyear.rememberNewYearGreeting
+import com.titanvps.app.ui.newyear.snowClear
+import com.titanvps.app.ui.newyear.snowClearings
 import com.titanvps.app.ui.theme.Titan
 import com.titanvps.app.vpn.VpnState
 import kotlinx.coroutines.flow.first
@@ -110,6 +118,9 @@ internal fun HomeScreen(
     val favorites by viewModel.favorites.collectAsState()
     val mobileNet by viewModel.onMobile.collectAsState()
     val techMode by viewModel.techMode.collectAsState()
+    // «Новогоднее оформление» (ui/newyear): its greeting while on; the snow and the garland with it.
+    val greeting = rememberNewYearGreeting()
+    val clearings = remember { SnowClearings() }
     // Bypass servers: mobile internet only, any network in Технический режим.
     val wifiLocked = !(mobileNet || techMode)
     var wifiInfo by remember { mutableStateOf(false) }
@@ -186,7 +197,13 @@ internal fun HomeScreen(
                     // In the order shown (favourites first): results fill the list from the top.
                     onPing = { viewModel.pingAll(shown.map { it.id }) },
                 )
-                ListCaption(page, sub.info, wifiLocked, onBuy = { viewModel.openCabinet(CabinetActivity.TAB_TRAFFIC) })
+                ListCaption(
+                    page,
+                    sub.info,
+                    wifiLocked,
+                    onBuy = { viewModel.openCabinet(CabinetActivity.TAB_TRAFFIC) },
+                    modifier = Modifier.snowClear(),
+                )
             }
         }
         // Read once for the list, not per row.
@@ -252,10 +269,17 @@ internal fun HomeScreen(
 
     // Phones: one column up to 640dp, centered. Tablets / landscape: controls on the
     // left, the server list on the right.
-    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    // In season the snow keeps clear of the text inside with no background of its own.
+    BoxWithConstraints(
+        Modifier.fillMaxSize().snowClearings(clearings.takeIf { greeting != null }),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // In season: the snow behind everything, the garland in its room above the header.
+        if (greeting != null) NewYearBackdrop(state, clearings, Modifier.matchParentSize())
+        val garland = if (greeting != null) Modifier.padding(top = GarlandRoom) else Modifier
         if (maxWidth >= 720.dp) {
-            Column(Modifier.widthIn(max = 1200.dp).fillMaxSize()) {
-                HomeHeader(busy, { context.openUrl(supportUrl) }, { viewModel.refreshByHand() }, Modifier.fillMaxWidth())
+            Column(Modifier.widthIn(max = 1200.dp).fillMaxSize().then(garland)) {
+                HomeHeader(busy, greeting, { context.openUrl(supportUrl) }, { viewModel.refreshByHand() }, Modifier.fillMaxWidth())
                 Row(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(
                         Modifier.weight(0.9f).fillMaxHeight(),
@@ -280,8 +304,8 @@ internal fun HomeScreen(
                 }
             }
         } else {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
-                HomeHeader(busy, { context.openUrl(supportUrl) }, { viewModel.refreshByHand() }, Modifier.fillMaxWidth())
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().then(garland)) {
+                HomeHeader(busy, greeting, { context.openUrl(supportUrl) }, { viewModel.refreshByHand() }, Modifier.fillMaxWidth())
                 PullToRefreshBox(
                     isRefreshing = pulling,
                     onRefresh = onPull,
@@ -305,15 +329,21 @@ internal fun HomeScreen(
     if (wifiInfo) WifiLockedDialog { wifiInfo = false }
 }
 
-/** Поддержка, the logo with "Titan VPS", Обновить подписку (the theme is in Настройки). */
+/**
+ * Поддержка, the logo with "Titan VPS", Обновить подписку (the theme is in Настройки). In season
+ * the [greeting] under the name.
+ */
 @Composable
-private fun HomeHeader(busy: Boolean, onSupport: () -> Unit, onRefresh: () -> Unit, modifier: Modifier) {
+private fun HomeHeader(busy: Boolean, greeting: String?, onSupport: () -> Unit, onRefresh: () -> Unit, modifier: Modifier) {
     Row(modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SquareIconButton(Icons.Filled.Headphones, "Поддержка", onSupport)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.logo), null, Modifier.size(40.dp))
+            Image(painterResource(R.drawable.logo), null, Modifier.size(40.dp).snowClear())
             Spacer(Modifier.width(8.dp))
-            Text("Titan VPS", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Column(Modifier.snowClear()) {
+                Text("Titan VPS", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                if (greeting != null) NewYearGreeting(greeting)
+            }
         }
         RefreshButton(busy, onRefresh)
     }
@@ -364,6 +394,8 @@ private fun AccountBanner(text: String, blocked: Boolean, onClick: () -> Unit) {
 @Composable
 private fun ExpiredBanner(onClick: () -> Unit) {
     val red = Titan.palette.red
+    // The tint made opaque: in season the snow stays behind the banner.
+    val fill = red.copy(alpha = 0.12f).compositeOver(Titan.palette.background)
     Row(
         Modifier
             .fillMaxWidth()
@@ -371,7 +403,7 @@ private fun ExpiredBanner(onClick: () -> Unit) {
             .semantics(mergeDescendants = true) { contentDescription = "Подписка истекла. Продлить" }
             .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(red.copy(alpha = 0.12f))
+            .background(fill)
             .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
