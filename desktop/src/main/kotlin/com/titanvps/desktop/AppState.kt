@@ -16,7 +16,8 @@ import kotlinx.coroutines.withContext
 
 sealed interface UpdateState {
     data object Idle : UpdateState
-    data object ConnectingVpn : UpdateState
+    /** This build has no update source (a local build): nothing to check. */
+    data object NotAvailable : UpdateState
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val release: Updater.Release) : UpdateState
@@ -147,7 +148,7 @@ class AppState {
     var update by mutableStateOf<UpdateState>(UpdateState.Idle); private set
     /** Shown as a dialog: set by a manual check or when a new version is found. */
     var updateDialog by mutableStateOf(false)
-    /** Local HTTP inbound of the running core (updates download through it). */
+    /** Local HTTP inbound of the running core (requests that go through the VPN: the account, the check). */
     private var proxyPort = 0
     /** The server the running core was started with and its subscription's servers (Проверить соединение's country). */
     private var inUse: Pair<Server, List<Server>>? = null
@@ -229,6 +230,8 @@ class AppState {
         if (st.reconnectAfterUpdate) scope.launch(Dispatchers.IO) { persist() }
         // The Russian programs installed since the last look (or gone): applied once found.
         scanPrograms()
+        // App updates: looked for from the start, the VPN on or off (and after each connect).
+        watchUpdates()
         // Every half an hour: the subscription once it is as old as its update interval (the app
         // lives in the tray from logon for days), then Напоминания (also after each update).
         scope.launch {
@@ -1095,39 +1098,49 @@ class AppState {
 
     // ------------------------------------------------------------ updates
 
-    /** While connected: check 15 s after connecting, then every 12 h; tell once per version. */
+    /**
+     * Checks by themselves, the VPN on or off: 15 s after the app starts and after each connect,
+     * then every 12 h (half an hour after one that failed: at logon the network may not be up
+     * yet); a new version is told once. None in a build without an update source.
+     */
     private fun watchUpdates() {
+        val manifest = Updater.manifest ?: return
         updateJob?.cancel()
         updateJob = scope.launch {
             kotlinx.coroutines.delay(15_000)
             while (true) {
-                if (vpn is VpnState.Connected && update !is UpdateState.Downloading && update != UpdateState.Installing) {
-                    val found = runCatching { withContext(Dispatchers.IO) { Updater.findNewer(proxyPort) } }.getOrNull()
-                    if (found != null) {
-                        update = UpdateState.Available(found)
-                        if (found.build != notifiedBuild) { notifiedBuild = found.build; updateDialog = true }
-                    }
+                var failed = false
+                if (update !is UpdateState.Downloading && update != UpdateState.Installing) {
+                    runCatching { withContext(Dispatchers.IO) { Updater.findNewer(manifest) } }
+                        .onSuccess { found ->
+                            if (found != null) {
+                                update = UpdateState.Available(found)
+                                if (found.build != notifiedBuild) { notifiedBuild = found.build; updateDialog = true }
+                            }
+                        }
+                        .onFailure { failed = true }
                 }
-                kotlinx.coroutines.delay(12 * 60 * 60 * 1000L)
+                kotlinx.coroutines.delay(if (failed) 30 * 60_000L else 12 * 60 * 60_000L)
             }
         }
     }
 
     /**
-     * "Обновление приложения": turns the VPN on if needed (GitHub only through it), then checks.
-     * The dialog can be closed meanwhile (as on Android): the check then shows nothing more.
+     * «Обновление приложения»: asks the update source directly, the VPN on or off. The dialog can
+     * be closed meanwhile (as on Android): the check then shows nothing more.
      */
     fun checkUpdate() {
         if (update is UpdateState.Downloading || update == UpdateState.Installing) return
         updateDialog = true
         val gen = ++updateGen
+        val manifest = Updater.manifest
+        if (manifest == null) {
+            update = UpdateState.NotAvailable
+            return
+        }
+        update = UpdateState.Checking
         scope.launch {
-            if (!ensureVpn(gen)) {
-                if (gen == updateGen) update = UpdateState.Error("Не удалось включить VPN. Попробуйте ещё раз")
-                return@launch
-            }
-            update = UpdateState.Checking
-            val result = runCatching { viaVpn(gen) { withContext(Dispatchers.IO) { Updater.findNewer(proxyPort) } } }
+            val result = runCatching { withContext(Dispatchers.IO) { Updater.findNewer(manifest) } }
                 .fold({ it?.let(UpdateState::Available) ?: UpdateState.UpToDate }, { UpdateState.Error("Не удалось проверить обновление") })
             if (gen == updateGen) update = result
         }
@@ -1136,33 +1149,29 @@ class AppState {
     fun installUpdate() {
         val release = (update as? UpdateState.Available)?.release ?: return
         val gen = ++updateGen
+        update = UpdateState.Downloading(0f)
         scope.launch {
-            if (!ensureVpn(gen)) {
-                if (gen == updateGen) update = UpdateState.Error("Не удалось включить VPN. Попробуйте ещё раз")
-                return@launch
-            }
-            update = UpdateState.Downloading(0f)
             try {
-                val msi = viaVpn(gen) {
-                    withContext(Dispatchers.IO) {
-                        Updater.download(release, proxyPort) { p -> scope.launch { update = UpdateState.Downloading(p) } }
-                    }
+                // Only a file whose size and SHA-256 are the manifest's comes back (Updater.download).
+                val setup = withContext(Dispatchers.IO) {
+                    Updater.download(release) { p -> scope.launch { update = UpdateState.Downloading(p) } }
                 }
                 update = UpdateState.Installing
-                // The download went through the VPN: it was on (also if turned on for it, as on Android).
                 val wasOn = vpnOn
                 withContext(Dispatchers.IO) {
-                    Updater.installAndRestart(msi)
+                    Updater.installAndRestart(setup)
                     // Once the script runs (it waits for this app to quit): the version that opens
-                    // next, the new one or this one if the install fails, connects again.
+                    // next, the new one or this one if the install fails, connects again (as on Android).
                     reconnectAfterUpdate = wasOn
                     runCatching { persist() }
                     shutdown()
                 }
                 kotlin.system.exitProcess(0)
             } catch (e: Updater.DiskError) {
-                // The disk, not the server: no other server was tried for it ([viaVpn]).
                 if (gen == updateGen) update = UpdateState.Error("Не удалось сохранить обновление. Освободите место на диске и попробуйте ещё раз")
+            } catch (e: Updater.Mismatch) {
+                // Not the file the manifest names (cut short, changed on the way): deleted, nothing installed.
+                if (gen == updateGen) update = UpdateState.Error("Скачанный файл обновления повреждён. Попробуйте ещё раз")
             } catch (e: Exception) {
                 if (gen == updateGen) update = UpdateState.Error("Не удалось скачать обновление. Попробуйте ещё раз")
             }
@@ -1173,56 +1182,6 @@ class AppState {
         updateDialog = false
         updateGen++
         if (update !is UpdateState.Available && update !is UpdateState.Downloading && update != UpdateState.Installing) update = UpdateState.Idle
-    }
-
-    /** АВТО (the balancer over every server): updates go through it, it always has a working one. */
-    private val autoServer: Server?
-        get() = subscription?.servers?.firstOrNull { it.name.contains("авто", ignoreCase = true) }
-
-    /**
-     * [block] over the VPN; if GitHub can't be reached through the picked server, once more
-     * through АВТО (a dead server picked must not keep the app from updating). Not when GitHub
-     * answered (an error status: its limit per address, a failure on its side), the server
-     * works then; nor when the disk failed ([Updater.DiskError]: no space, the file locked); nor
-     * from a bypass server (whitelist mode: АВТО wouldn't open anything); nor once the dialog
-     * was closed ([gen]).
-     */
-    private suspend fun <T> viaVpn(gen: Int, block: suspend () -> T): T = try {
-        block()
-    } catch (e: java.io.IOException) {
-        val auto = autoServer
-        val from = selected?.id
-        if (auto == null || from == null || from == auto.id || isBypass(from) || vpn !is VpnState.Connected || gen != updateGen) throw e
-        select(auto.id) // reconnects
-        if (!ensureVpn(gen)) throw e
-        block()
-    }
-
-    /** The VPN on for an update; false when it couldn't be, or the dialog was closed ([gen]). */
-    private suspend fun ensureVpn(gen: Int): Boolean {
-        if (gen != updateGen) return false
-        if (vpn is VpnState.Connected) return true
-        if (subscription == null) return false
-        update = UpdateState.ConnectingVpn
-        // Off: the update goes through АВТО rather than whatever server was picked last.
-        autoServer?.let { auto ->
-            if (vpn != VpnState.Connecting && selectedId != auto.id) {
-                selectedId = auto.id
-                scope.launch(Dispatchers.IO) { persist() }
-            }
-        }
-        if (vpn != VpnState.Connecting) {
-            connect()
-            // Not started (TUN asks for administrator rights first): no 45 s wait for nothing.
-            if (vpn != VpnState.Connecting && vpn !is VpnState.Connected) return false
-        }
-        repeat(90) {
-            // Closed meanwhile: nothing goes on behind it (no download, no install).
-            if (gen != updateGen || vpn is VpnState.Error) return false
-            if (vpn is VpnState.Connected) return true
-            kotlinx.coroutines.delay(500)
-        }
-        return gen == updateGen && vpn is VpnState.Connected
     }
 
     /** Servers being measured right now (spinner, or the old value dimmed). */
@@ -1358,12 +1317,11 @@ class AppState {
     }
 
     /**
-     * Off: the update checks, then [stopProcesses]. Under [conn]. A Пинг under way goes on
-     * (killing its core made every server not yet measured «таймаут»); its core stops itself
-     * a minute after the last measurement.
+     * Off: [stopProcesses]. Under [conn]. A Пинг under way goes on (killing its core made every
+     * server not yet measured «таймаут»); its core stops itself a minute after the last
+     * measurement. The update checks go on too: they don't need the VPN.
      */
     private fun stopAll() {
-        updateJob?.cancel()
         proxyPort = 0
         stopProcesses()
     }

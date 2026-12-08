@@ -1,104 +1,206 @@
 package com.titanvps.desktop
 
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
-import java.net.InetSocketAddress
+import java.math.BigInteger
 import java.net.Proxy
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.concurrent.TimeUnit
 
 /**
- * App updates from GitHub Releases (tag windows-<build>, asset titan-vps-setup.exe — our
- * Inno Setup installer, run silently), downloaded only through the VPN (the local HTTP
- * inbound), like on Android.
+ * App updates from Yandex Object Storage: CI puts each release's installer (titan-vps-setup.exe,
+ * our Inno Setup installer, run silently) in windows/<build>/ of a bucket anyone may read, then
+ * windows/latest.json naming it, last. The installer runs only once its size and SHA-256 are the
+ * manifest's. Asked directly, VPN on or off: the storage opens without it.
+ *
+ * The bucket's address comes from the build (CI's TITAN_UPDATES_URL, which Gradle writes into
+ * [SOURCE_RESOURCE] in the app's jar); a build without one, a local one, has no updates.
  */
 object Updater {
-    data class Release(val build: Int, val name: String, val url: String)
+    /** What windows/latest.json offers: the installer at [url], [size] bytes (0: not given) with [sha256]. */
+    data class Release(val build: Int, val version: String, val url: HttpUrl, val sha256: String, val size: Long)
 
-    private const val RELEASES = "https://api.github.com/repos/UnionUnllimited/TitanApp/releases"
-    private const val ASSET = "titan-vps-setup.exe"
-    /**
-     * The list comes newest commit first, every app's builds together (iOS, Android's tests,
-     * win-test-*): a day of them pushed the last windows-<n> off one page of 30, and the
-     * update was missed. GitHub gives at most 100 a page.
-     */
-    const val PER_PAGE = 100
-    const val MAX_PAGES = 3
-    private val TAG = Regex("windows-(\\d{1,9})")
+    /** Not a manifest: not JSON, a field missing or of another type, a file outside its folder. */
+    class BadManifest(message: String) : IllegalStateException(message)
+
+    /** The download isn't the file the manifest names (its size or SHA-256): deleted, never run. */
+    class Mismatch(message: String) : IllegalStateException(message)
+
+    /** The update source's address, written by build.gradle.kts; empty when the build has none. */
+    const val SOURCE_RESOURCE = "/com/titanvps/desktop/updates-url.txt"
+    /** The manifest, under the source. */
+    const val MANIFEST = "windows/latest.json"
+    /** A manifest is some 150 bytes: one this big isn't one. */
+    const val MAX_MANIFEST = 64 * 1024
+    private const val MAX_URL = 2048
+    /** The manifest's "file": its build's folder and the installer's name, nothing else. */
+    private val FILE = Regex("[0-9]{1,9}/[A-Za-z0-9._-]{1,64}")
+    private val SHA256 = Regex("[0-9a-f]{64}")
+    private val VERSION = Regex("[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}")
 
     /** "1.0.<build>" from jpackage; 0 when run from the IDE. */
     val currentBuild: Int
         get() = System.getProperty("jpackage.app-version")?.substringAfterLast('.')?.toIntOrNull() ?: 0
 
-    private fun client(proxyPort: Int, readSec: Long = 20) = OkHttpClient.Builder()
-        .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", proxyPort)))
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(readSec, TimeUnit.SECONDS)
-        .build()
+    /** This build's update source (https://storage.yandexcloud.net/<bucket>); null: none, no updates. */
+    val source: HttpUrl? by lazy {
+        sourceOf(runCatching { Updater::class.java.getResource(SOURCE_RESOURCE)?.readText() }.getOrNull())
+    }
 
-    /**
-     * Newest Windows release, or null if this build is the latest. Throws an [java.io.IOException]
-     * when GitHub can't be reached through the VPN, any other exception when it answered
-     * with an error (an HTTP status, a page that isn't the list).
-     */
-    fun findNewer(proxyPort: Int): Release? {
-        val client = client(proxyPort)
-        val newest = newestWindows { page ->
-            client.newCall(
-                Request.Builder().url("$RELEASES?per_page=$PER_PAGE&page=$page")
-                    .header("User-Agent", Config.TITAN_UA).header("Accept", "application/vnd.github+json").build()
-            ).execute().use { r ->
-                if (!r.isSuccessful) error("HTTP ${r.code}")
-                r.body.string()
-            }
-        } ?: return null
-        return newest.takeIf { it.build > currentBuild }
+    /** This build's windows/latest.json; null: no update source. */
+    val manifest: HttpUrl? get() = source?.let(::manifestUrl)
+
+    private val http by lazy {
+        OkHttpClient.Builder()
+            // Directly, never through our own system proxy: the storage doesn't need the VPN.
+            .proxy(Proxy.NO_PROXY)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            // A redirect never leaves https (OkHttp would follow one to http otherwise).
+            .followSslRedirects(false)
+            .build()
     }
 
     /**
-     * The newest windows-<build> release with our installer, reading [page] (1, 2, …: the
-     * list's pages of [PER_PAGE], newest first) until one has any: its highest build. At most
-     * [MAX_PAGES], and not past the last page. Test builds (win-test-<n>) never count.
+     * [raw] (what the build wrote) as the update source: https, no user info, query or fragment,
+     * nothing two parsers could read differently (a «\», anything but printable ASCII); a trailing
+     * «/» dropped. Null when empty or anything else: such a build has no updates.
      */
-    internal fun newestWindows(page: (Int) -> String): Release? {
-        for (n in 1..MAX_PAGES) {
-            val arr = JSONArray(page(n))
-            windowsReleases(arr).maxByOrNull { it.build }?.let { return it }
-            if (arr.length() < PER_PAGE) break
+    internal fun sourceOf(raw: String?): HttpUrl? {
+        val text = raw?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() && it.length <= MAX_URL } ?: return null
+        if (text.any { it !in '!'..'~' || it == '\\' || it == '#' || it == '?' }) return null
+        val url = text.toHttpUrlOrNull() ?: return null
+        if (!url.isHttps || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+        return url
+    }
+
+    /** [MANIFEST] under [source]. */
+    fun manifestUrl(source: HttpUrl): HttpUrl = source.newBuilder().addPathSegments(MANIFEST).build()
+
+    /**
+     * The manifest's [file] ("95/titan-vps-setup.exe") as an address: in the folder of [manifest],
+     * on its host, never anywhere else; null for anything but «<build>/<name>» (an address, a
+     * path from the root, «..», a «\», a name longer than 64).
+     */
+    internal fun fileUrl(manifest: HttpUrl, file: String): HttpUrl? {
+        if (!FILE.matches(file)) return null
+        if (file.substringAfter('/') in setOf(".", "..")) return null
+        val url = manifest.resolve(file) ?: return null
+        val folder = manifest.encodedPath.substringBeforeLast('/') + "/"
+        if (url.scheme != manifest.scheme || url.host != manifest.host || url.port != manifest.port) return null
+        return url.takeIf { it.encodedPath == folder + file && it.query == null && it.fragment == null }
+    }
+
+    /**
+     * windows/latest.json, read at [manifest]: {"build": 95, "version": "1.0.95", "file":
+     * "95/titan-vps-setup.exe", "sha256": "<64 lowercase hex>", "size": 125484974}. Every field
+     * but size (0 or none: not checked) is required, of its own type; others are left for later
+     * versions. [BadManifest] for anything else.
+     */
+    internal fun parseManifest(text: String, manifest: HttpUrl): Release {
+        val o = runCatching { JSONObject(text.removePrefix("\uFEFF")) }.getOrElse { throw BadManifest("not JSON") }
+        val build = o.whole("build")?.takeIf { it in 1..999_999_999 }?.toInt() ?: throw BadManifest("build")
+        val version = (o.opt("version") as? String)?.takeIf(VERSION::matches) ?: throw BadManifest("version")
+        val file = o.opt("file") as? String ?: throw BadManifest("file")
+        val url = fileUrl(manifest, file) ?: throw BadManifest("file")
+        val sha256 = (o.opt("sha256") as? String)?.takeIf(SHA256::matches) ?: throw BadManifest("sha256")
+        val size = if (!o.has("size")) 0L else o.whole("size")?.takeIf { it >= 0 } ?: throw BadManifest("size")
+        return Release(build, version, url, sha256, size)
+    }
+
+    /** A whole JSON number (not "95", 95.0 or true), null otherwise. */
+    private fun JSONObject.whole(key: String): Long? = when (val v = opt(key)) {
+        is Int -> v.toLong()
+        is Long -> v
+        is BigInteger -> v.takeIf { it.bitLength() < 64 }?.toLong()
+        else -> null
+    }
+
+    /**
+     * The release the manifest at [manifest] offers if its build is newer than [current], else
+     * null. Throws when it can't be read (an IOException: no connection) or isn't one (an HTTP
+     * status, [BadManifest]): never taken for «У вас последняя версия».
+     */
+    fun findNewer(manifest: HttpUrl, current: Int = currentBuild): Release? {
+        val request = Request.Builder().url(manifest)
+            .header("User-Agent", Config.TITAN_UA)
+            // The manifest CI wrote last, not a copy kept on the way.
+            .header("Cache-Control", "no-cache")
+            .build()
+        val text = http.newCall(request).execute().use { r ->
+            if (!r.isSuccessful) error("HTTP ${r.code}")
+            val body = r.body.source()
+            if (body.request(MAX_MANIFEST + 1L)) throw BadManifest("larger than $MAX_MANIFEST bytes")
+            body.readUtf8()
         }
-        return null
+        return parseManifest(text, manifest).takeIf { it.build > current }
     }
 
-    /** The windows-<build> releases of one page that carry [ASSET] (no drafts). */
-    internal fun windowsReleases(arr: JSONArray): List<Release> =
-        (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
-            .filter { !it.optBoolean("draft") }
-            .mapNotNull { rel ->
-                val build = TAG.matchEntire(rel.optString("tag_name"))?.groupValues?.get(1)?.toIntOrNull() ?: return@mapNotNull null
-                val assets = rel.optJSONArray("assets") ?: return@mapNotNull null
-                val url = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }
-                    .firstOrNull { it.optString("name") == ASSET }?.optString("browser_download_url")
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: return@mapNotNull null
-                Release(build, rel.optString("name"), url)
-            }
+    /** Where the installer is saved (emptied first: one update at a time). */
+    private val updateDir: File get() = File(System.getProperty("java.io.tmpdir"), "TitanVPS-update")
 
-    fun download(release: Release, proxyPort: Int, onProgress: (Float) -> Unit): File {
-        val dir = File(System.getProperty("java.io.tmpdir"), "TitanVPS-update").apply { mkdirs() }
+    /**
+     * [release]'s installer into [dir], [onProgress] with the share done. Returned only once it is
+     * the file the manifest names ([verify]); anything else, a download cut short or failed
+     * included, is deleted and throws: [Mismatch], [DiskError], an IOException (the network).
+     */
+    fun download(release: Release, dir: File = updateDir, onProgress: (Float) -> Unit): File {
+        dir.mkdirs()
         dir.listFiles()?.forEach { it.delete() }
         val file = File(dir, "titan-vps-setup-${release.build}.exe")
-        client(proxyPort, readSec = 60).newCall(Request.Builder().url(release.url).header("User-Agent", Config.TITAN_UA).build()).execute().use { r ->
-            if (!r.isSuccessful) error("HTTP ${r.code}")
-            val total = r.body.contentLength()
-            r.body.byteStream().use { input -> save(input, { file.outputStream() }, total, onProgress) }
+        try {
+            val client = http.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+            client.newCall(Request.Builder().url(release.url).header("User-Agent", Config.TITAN_UA).build()).execute().use { r ->
+                if (!r.isSuccessful) error("HTTP ${r.code}")
+                val expected = release.size.takeIf { it > 0 }
+                val length = r.body.contentLength()
+                // Another file than the manifest's: not downloaded at all.
+                if (expected != null && length >= 0 && length != expected) throw Mismatch("$length bytes, not $expected")
+                r.body.byteStream().use { input ->
+                    save(input, { file.outputStream() }, expected ?: length, expected ?: Long.MAX_VALUE, onProgress)
+                }
+            }
+            verify(file, release)
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
         }
         return file
     }
 
+    /** [file] is [release]'s installer: its size (when the manifest gives one) and SHA-256; else deleted, [Mismatch]. */
+    internal fun verify(file: File, release: Release) {
+        val problem = when {
+            release.size > 0 && file.length() != release.size -> "${file.length()} bytes, not ${release.size}"
+            sha256(file) != release.sha256 -> "SHA-256 differs"
+            else -> return
+        }
+        file.delete()
+        throw Mismatch(problem)
+    }
+
+    /** SHA-256 of [file], 64 lowercase hex digits (as the manifest has it). */
+    internal fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest())
+    }
+
     /**
-     * The disk failed (full, the file locked or not created), not the network: no other server
-     * would help, so the update doesn't move the user to АВТО for it (only an IOException does).
+     * The disk failed (full, the file locked or not created), not the network: said so (free some
+     * space), not taken for a failed download.
      */
     class DiskError(cause: java.io.IOException) : IllegalStateException("disk: ${cause.message}", cause)
 
@@ -107,21 +209,27 @@ object Updater {
 
     /**
      * [input] (the network) into the file [open] gives: a failed read stays an IOException, a
-     * failed file a [DiskError]. [onProgress] with the share of [total] done (none when unknown).
+     * failed file a [DiskError]; more than [limit] bytes, a [Mismatch] before they are written.
+     * [onProgress] with the share of [total] done (none when unknown). The bytes saved.
      */
-    internal fun save(input: java.io.InputStream, open: () -> java.io.OutputStream, total: Long, onProgress: (Float) -> Unit) {
+    internal fun save(
+        input: java.io.InputStream, open: () -> java.io.OutputStream, total: Long, limit: Long = Long.MAX_VALUE,
+        onProgress: (Float) -> Unit,
+    ): Long {
         val out = disk(open)
         try {
             val buf = ByteArray(64 * 1024)
             var done = 0L
             while (true) {
-                val n = input.read(buf) // the network: IOException, another server may help
+                val n = input.read(buf) // the network: IOException
                 if (n < 0) break
+                if (n > limit - done) throw Mismatch("more than $limit bytes")
                 disk { out.write(buf, 0, n) } // the disk (no space): DiskError
                 done += n
                 if (total > 0) onProgress(done.toFloat() / total)
             }
             disk { out.close() } // what is still buffered goes to the disk here
+            return done
         } finally {
             runCatching { out.close() }
         }

@@ -268,25 +268,24 @@ private fun AdminDialog(state: AppState) {
 @Composable
 private fun UpdateDialog(state: AppState) {
     val u = state.update
-    val busy = u == UpdateState.ConnectingVpn || u == UpdateState.Checking || u is UpdateState.Downloading || u == UpdateState.Installing
-    // Only the download and the install hold the dialog; turning the VPN on and the check can
-    // be left (as on Android), the VPN then stays on.
+    val busy = u == UpdateState.Checking || u is UpdateState.Downloading || u == UpdateState.Installing
+    // Only the download and the install hold the dialog; the check can be left (as on Android).
     val locked = u is UpdateState.Downloading || u == UpdateState.Installing
     TitanDialog(
         { state.dismissUpdate() }, "Обновление приложения",
         when (u) {
-            UpdateState.ConnectingVpn -> "Включаем VPN…"
+            UpdateState.NotAvailable -> "Проверка обновлений недоступна в этой сборке"
             UpdateState.Checking -> "Проверяем…"
             UpdateState.UpToDate -> "У вас последняя версия"
-            is UpdateState.Available -> "Доступна новая версия ${u.release.name}. Приложение закроется, установит её и откроется снова."
+            is UpdateState.Available -> "Доступна новая версия ${u.release.version}. Приложение закроется, установит её и откроется снова."
             is UpdateState.Downloading -> "Скачиваем обновление… ${(u.progress * 100).toInt()}%"
             UpdateState.Installing -> "Устанавливаем…"
             is UpdateState.Error -> u.message
             UpdateState.Idle -> ""
         },
-        icon = if (u is UpdateState.Error) Icons.Default.Warning else if (u == UpdateState.UpToDate) Icons.Default.CheckCircle else Icons.Default.SystemUpdate,
+        icon = if (u is UpdateState.Error || u == UpdateState.NotAvailable) Icons.Default.Warning else if (u == UpdateState.UpToDate) Icons.Default.CheckCircle else Icons.Default.SystemUpdate,
         iconColor = when (u) {
-            is UpdateState.Error -> Orange
+            is UpdateState.Error, UpdateState.NotAvailable -> Orange
             UpdateState.UpToDate -> Palette.colors.green
             else -> Brand
         },
@@ -1941,7 +1940,7 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
                 onClick = { if (!state.busy) state.refresh() },
             ) { if (state.busy) Spinner(18.dp) }
             RowDivider()
-            SettingsRow(Icons.Default.SystemUpdate, Brand, "Обновление приложения", "Новая версия скачивается через VPN", chevron = true, onClick = { state.checkUpdate() })
+            SettingsRow(Icons.Default.SystemUpdate, Brand, "Обновление приложения", "Проверить и установить новую версию", chevron = true, onClick = { state.checkUpdate() })
             RowDivider()
             SettingsRow(Icons.Default.Folder, Color.Gray, "Папка с логами", chevron = true, onClick = {
                 runCatching { java.awt.Desktop.getDesktop().open(AppPaths.logDir) }

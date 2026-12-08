@@ -14,6 +14,29 @@ kotlin {
     jvmToolchain(17)
 }
 
+// Where «Обновление приложения» looks (Updater.kt): CI's TITAN_UPDATES_URL, the bucket's
+// https://storage.yandexcloud.net/<bucket>. Written into a resource of the app's jar, not passed
+// as a jpackage -D option: `run` and the tests read the same value as the installed app, and it
+// isn't a line of the installed app's .cfg that anything could change. Empty (a local build):
+// this build has no updates.
+val updatesUrl = providers.environmentVariable("TITAN_UPDATES_URL").map { it.trim() }.orElse("")
+val updatesSource = tasks.register("updatesSource") {
+    val url = updatesUrl
+    val out = layout.buildDirectory.dir("generated/updates")
+    inputs.property("url", url)
+    outputs.dir(out)
+    doLast {
+        val value = url.get()
+        if (value.isNotEmpty() && !Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?").matches(value)) {
+            throw GradleException("TITAN_UPDATES_URL is not an https:// address of the update bucket")
+        }
+        out.get().asFile.deleteRecursively()
+        // Updater.SOURCE_RESOURCE
+        out.get().file("com/titanvps/desktop/updates-url.txt").asFile.apply { parentFile.mkdirs() }.writeText(value)
+    }
+}
+sourceSets.main { resources.srcDir(updatesSource) }
+
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
