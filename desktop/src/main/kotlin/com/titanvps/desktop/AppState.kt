@@ -57,6 +57,8 @@ class AppState {
     var subscription by mutableStateOf<Subscription?>(null); private set
     var selectedId by mutableStateOf<String?>(null); private set
     var theme by mutableStateOf("system"); private set
+    /** «Новогоднее оформление»: snow and a garland on Главная in season (NewYear.kt). */
+    var newYearDecor by mutableStateOf(true); private set
     /** "proxy" (system proxy) or "tun" (whole PC, needs administrator rights). */
     var mode by mutableStateOf("proxy"); private set
     var excludedApps by mutableStateOf<Set<String>>(emptySet()); private set
@@ -197,6 +199,7 @@ class AppState {
         subscription = st.subscription
         selectedId = st.selectedId
         theme = st.theme
+        newYearDecor = st.newYearDecor
         mode = st.mode
         excludedApps = st.excludedApps
         appsMode = st.appsMode
@@ -251,6 +254,7 @@ class AppState {
                 favorites, reminders, reminded, reconnectAfterUpdate,
                 newsSeenAt = newsMarks.seenAt, newsBaseline = newsMarks.baseline, newsNotifiedAt = newsMarks.notifiedAt,
                 newsNotify = newsNotify,
+                newYearDecor = newYearDecor,
                 ruAppsBypass = ruAppsBypass, ruAppsOff = ruAppsOff, ruFound = ruFound,
             )
         )
@@ -408,9 +412,10 @@ class AppState {
         }
     }
 
-    /** Theme, favourites, Автоподключение and the picked server back to the start; the key stays. */
+    /** Theme (with «Новогоднее оформление»), favourites, Автоподключение and the picked server back to the start; the key stays. */
     fun resetSettings() {
         theme = "system"
+        newYearDecor = true
         favorites = emptySet()
         autoConnect = false
         // «Исключения приложений» as Android's reset leaves them: none of the user's own, the
@@ -870,6 +875,11 @@ class AppState {
 
     fun changeTheme(value: String) {
         theme = value
+        scope.launch(Dispatchers.IO) { persist() }
+    }
+
+    fun changeNewYearDecor(value: Boolean) {
+        newYearDecor = value
         scope.launch(Dispatchers.IO) { persist() }
     }
 

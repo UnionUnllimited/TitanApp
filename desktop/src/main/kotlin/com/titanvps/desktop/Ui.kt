@@ -1866,6 +1866,7 @@ private fun SettingsPage(state: AppState, openSubscription: () -> Unit, openHome
                 ),
                 state.theme, state::changeTheme,
             )
+            NewYearSettingRow(state)
         }
 
         SectionTitle("Подключение")
