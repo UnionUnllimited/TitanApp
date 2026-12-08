@@ -39,7 +39,8 @@ internal fun rememberToday(): LocalDate {
         while (true) {
             val now = ZonedDateTime.now()
             val midnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
-            delay(Duration.between(now, midnight).toMillis() + 1_000)
+            // At most an hour: a clock set by hand is caught up with too.
+            delay(Duration.between(now, midnight).toMillis().coerceIn(1_000, 3_600_000) + 500)
             today = LocalDate.now()
         }
     }
