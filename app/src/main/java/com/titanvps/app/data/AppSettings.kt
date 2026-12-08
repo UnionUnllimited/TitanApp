@@ -1,16 +1,17 @@
 package com.titanvps.app.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** User-level settings (not part of the subscription). */
-class AppSettings(context: Context) {
+/** User-level settings (not part of the subscription). [prefs]: given as they are in tests. */
+class AppSettings internal constructor(private val prefs: SharedPreferences) {
 
-    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    constructor(context: Context) : this(context.getSharedPreferences("settings", Context.MODE_PRIVATE))
 
     private val _excludedApps = MutableStateFlow(prefs.getStringSet(KEY_EXCLUDED, emptySet())!!.toSet())
     /** Packages that bypass the VPN. */
@@ -143,6 +144,15 @@ class AppSettings(context: Context) {
         _liveNotification.value = enabled
     }
 
+    private val _newYearDecor = MutableStateFlow(prefs.getBoolean(KEY_NEW_YEAR_DECOR, true))
+    /** «Новогоднее оформление» on Главная (its season only, ui/newyear); on until switched off. */
+    val newYearDecor: StateFlow<Boolean> = _newYearDecor.asStateFlow()
+
+    fun setNewYearDecor(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NEW_YEAR_DECOR, enabled).apply()
+        _newYearDecor.value = enabled
+    }
+
     fun reset() {
         prefs.edit().clear().apply()
         _excludedApps.value = emptySet()
@@ -157,6 +167,7 @@ class AppSettings(context: Context) {
         _keepAlive.value = true
         _reminders.value = true
         _liveNotification.value = true
+        _newYearDecor.value = true
     }
 
     private companion object {
@@ -172,5 +183,6 @@ class AppSettings(context: Context) {
         const val KEY_KEEP_ALIVE = "keep_alive"
         const val KEY_REMINDERS = "reminders"
         const val KEY_LIVE_NOTIFICATION = "live_notification"
+        const val KEY_NEW_YEAR_DECOR = "new_year_decor"
     }
 }

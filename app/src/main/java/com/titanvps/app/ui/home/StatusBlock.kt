@@ -68,6 +68,7 @@ import com.titanvps.app.ui.kit.CountryFlagCircle
 import com.titanvps.app.ui.kit.FlagCircle
 import com.titanvps.app.ui.kit.pressable
 import com.titanvps.app.ui.kit.rememberHaptics
+import com.titanvps.app.ui.newyear.snowClear
 import com.titanvps.app.ui.theme.Titan
 import com.titanvps.app.ui.theme.fixedSp
 import com.titanvps.app.ui.theme.iosSpring
@@ -128,11 +129,12 @@ internal fun StatusBlock(
             // connection's time) isn't repeated here.
             ServerLine(serverName, ping.takeIf { !connected })
             if (state is VpnState.Error) {
-                Text(state.message, color = palette.red, fontSize = 13.sp, textAlign = TextAlign.Center)
+                Text(state.message, Modifier.snowClear(), color = palette.red, fontSize = 13.sp, textAlign = TextAlign.Center)
             }
             if (bypassOnWifi && (state is VpnState.Disconnected || state is VpnState.Error)) {
                 Text(
                     "Обходы работают только через мобильный интернет",
+                    Modifier.snowClear(),
                     color = palette.orange,
                     fontSize = 13.sp,
                     textAlign = TextAlign.Center,
@@ -160,7 +162,7 @@ private fun StatusTitle(state: VpnState) {
         else -> "Не подключено" to plain
     }
     val color by animateColorAsState(target, tween(250), label = "statusColor")
-    Crossfade(title, animationSpec = tween(250), label = "statusTitle") { text ->
+    Crossfade(title, Modifier.snowClear(), animationSpec = tween(250), label = "statusTitle") { text ->
         Text(
             text,
             color = color,
@@ -184,6 +186,7 @@ private fun ConnectionTimer(since: Long) {
     }
     Text(
         Fmt.timer(elapsed),
+        Modifier.snowClear(),
         color = Titan.palette.textSecondary,
         fontSize = 15.sp,
         fontWeight = FontWeight.Medium,
@@ -196,7 +199,7 @@ private fun ConnectionTimer(since: Long) {
 private fun ServerLine(serverName: String?, ping: Long?) {
     val palette = Titan.palette
     Row(
-        Modifier.padding(horizontal = 8.dp),
+        Modifier.padding(horizontal = 8.dp).snowClear(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
@@ -257,7 +260,7 @@ private fun SpeedLine(history: SpeedHistory) {
     val up = Fmt.speed(history.upNow)
     Text(
         "↓ $down    ↑ $up",
-        Modifier.clearAndSetSemantics { contentDescription = "Загрузка $down, отдача $up" },
+        Modifier.clearAndSetSemantics { contentDescription = "Загрузка $down, отдача $up" }.snowClear(),
         color = Titan.palette.textTertiary,
         fontSize = 12.sp,
         fontWeight = FontWeight.Medium,
@@ -353,7 +356,7 @@ private fun ConnectionPill(check: ConnectionCheck.State, techMode: Boolean, onCh
                 PillContent(state)
             }
         }
-        Crossfade(check, animationSpec = tween(200), label = "checkNote") { state ->
+        Crossfade(check, Modifier.snowClear(), animationSpec = tween(200), label = "checkNote") { state ->
             when (state) {
                 is ConnectionCheck.State.Ok -> state.ip?.let { ip ->
                     SelectionContainer {

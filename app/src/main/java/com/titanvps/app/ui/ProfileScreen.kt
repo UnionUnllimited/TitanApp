@@ -86,6 +86,7 @@ import com.titanvps.app.ui.kit.TitanAlertDialog
 import com.titanvps.app.ui.kit.TitanCard
 import com.titanvps.app.ui.kit.pressable
 import com.titanvps.app.ui.kit.rememberHaptics
+import com.titanvps.app.ui.newyear.NewYearSettingRow
 import com.titanvps.app.ui.theme.Titan
 import com.titanvps.app.ui.theme.fixedSp
 
@@ -159,6 +160,8 @@ internal fun ProfileScreen(
                 onSelect = { viewModel.setTheme(listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)[it]) },
                 tiles = true,
             )
+            // From 1 December to 14 January only.
+            NewYearSettingRow()
 
             SectionTitle("Подключение")
             TitanCard {

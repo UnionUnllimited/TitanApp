@@ -67,6 +67,7 @@ import com.titanvps.app.ui.kit.rememberHaptics
 import com.titanvps.app.ui.kit.rememberShakeController
 import com.titanvps.app.ui.kit.shake
 import com.titanvps.app.ui.kit.shimmer
+import com.titanvps.app.ui.newyear.snowCap
 import com.titanvps.app.ui.theme.AccentGradient
 import com.titanvps.app.ui.theme.Titan
 import com.titanvps.app.ui.theme.iosSpring
@@ -110,10 +111,11 @@ private class SliderModel(initial: VpnState) {
  * Off: the knob, the edge and the glow red; on: green; on the way: a blue edge and glow with a
  * slow shine, the knob blue while it connects and red with a spinner while it goes off. The
  * glow breathes in every state. [onToggle] returns false when it can't be done now: the knob
- * goes back with a shake. No ping lock here: on Android pings never pause the VPN.
+ * goes back with a shake. No ping lock here: on Android pings never pause the VPN. [snowCap]:
+ * snow on the knob («Новогоднее оформление»).
  */
 @Composable
-internal fun PowerSlider(state: VpnState, onToggle: (Boolean) -> Boolean, modifier: Modifier = Modifier) {
+internal fun PowerSlider(state: VpnState, onToggle: (Boolean) -> Boolean, modifier: Modifier = Modifier, snowCap: Boolean = false) {
     val palette = Titan.palette
     val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
@@ -364,6 +366,7 @@ internal fun PowerSlider(state: VpnState, onToggle: (Boolean) -> Boolean, modifi
             offset = { model.progress(isOnState.value) * model.maxX + model.nudge.value },
             progress = progress,
             connectingAmount = { connectingAmount.value },
+            snowCap = snowCap,
         )
     }
 }
@@ -403,6 +406,7 @@ private fun Knob(
     offset: () -> Float,
     progress: () -> Float,
     connectingAmount: () -> Float,
+    snowCap: Boolean,
 ) {
     Box(
         Modifier
@@ -423,7 +427,8 @@ private fun Knob(
                 val greenAlpha = if (accentAlpha < 1f) p * (1f - c) / (1f - accentAlpha) else 0f
                 if (greenAlpha > 0f) drawRoundRect(brush = Brush.verticalGradient(KnobGreen), cornerRadius = corner, alpha = greenAlpha)
                 if (accentAlpha > 0f) drawRoundRect(brush = AccentGradient, cornerRadius = corner, alpha = accentAlpha)
-            },
+            }
+            .snowCap(snowCap, outlined = !Titan.palette.isDark),
         contentAlignment = Alignment.Center,
     ) {
         Row(
