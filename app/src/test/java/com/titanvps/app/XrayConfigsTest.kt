@@ -197,6 +197,23 @@ class XrayConfigsTest {
     }
 
     @Test
+    fun noRouteOfItsOwnForAppUpdates() {
+        // As the VPN service builds it: logs, the local HTTP inbound, sniffing as the subscription says.
+        val server = XrayConfigs.serversFromXrayJson(remnawaveJson)[0]
+        val lp = com.titanvps.app.vpn.LocalProxy(10808, "u", "p")
+        for (sniffing in listOf(null, true, false)) {
+            val run = XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", lp, sniffingEnable = sniffing)
+            val rules = JSONObject(run).getJSONObject("routing").getJSONArray("rules")
+            // DNS hijack, YouTube QUIC block, then the server's own rule: updates go the panel's way.
+            assertEquals(3, rules.length())
+            assertEquals(XrayConfigs.DNS_OUT_TAG, rules.getJSONObject(0).getString("outboundTag"))
+            assertEquals("udp", rules.getJSONObject(1).getString("network"))
+            assertEquals("direct", rules.getJSONObject(2).getString("outboundTag"))
+            assertFalse(run, run.contains("github", ignoreCase = true))
+        }
+    }
+
+    @Test
     fun tunUsesPanelSniffing() {
         val body = """{"inbounds":[{"tag":"socks","protocol":"socks","sniffing":{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":false}}],
             "outbounds":[{"tag":"proxy","protocol":"vless"}]}"""
@@ -220,10 +237,10 @@ class XrayConfigsTest {
     fun noSniffingHeaderKeepsTheConfig() {
         for (body in listOf(panelSniffingJson, """{"outbounds":[{"tag":"proxy","protocol":"vless"}]}""")) {
             val server = XrayConfigs.serversFromXrayJson(body)[0]
-            val before = XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", server.proxyTag)
-            assertEquals(before, XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", server.proxyTag, sniffingEnable = null))
+            val before = XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs")
+            assertEquals(before, XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", sniffingEnable = null))
             // «sniffing-enable: 1» is what Titan always did.
-            assertEquals(before, XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", server.proxyTag, sniffingEnable = true))
+            assertEquals(before, XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", sniffingEnable = true))
         }
         // The panel's settings, turned on.
         val server = XrayConfigs.serversFromXrayJson(panelSniffingJson)[0]
@@ -238,8 +255,8 @@ class XrayConfigsTest {
     fun sniffingHeaderOffTurnsTunSniffingOff() {
         for (body in listOf(panelSniffingJson, """{"outbounds":[{"tag":"proxy","protocol":"vless"}]}""")) {
             val server = XrayConfigs.serversFromXrayJson(body)[0]
-            val on = JSONObject(XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", server.proxyTag))
-            val off = JSONObject(XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", server.proxyTag, sniffingEnable = false))
+            val on = JSONObject(XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs"))
+            val off = JSONObject(XrayConfigs.buildRunConfig(server.xrayJson, 3, "/a", 1500, "/logs", sniffingEnable = false))
             val tun = off.getJSONArray("inbounds").getJSONObject(0)
             assertEquals(XrayConfigs.TUN_TAG, tun.getString("tag"))
             assertEquals("""{"enabled":false}""", tun.getJSONObject("sniffing").toString())

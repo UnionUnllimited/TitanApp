@@ -460,7 +460,7 @@ class TitanVpnService : VpnService() {
             // a descriptor a ParcelFileDescriptor still owns.
             coreFd = pfd.dup().detachFd()
             val config = XrayConfigs.buildRunConfig(
-                serverJson, coreFd, TitanApp.get(this).assetDir, MTU, cacheDir.absolutePath, server.proxyTag, localProxy,
+                serverJson, coreFd, TitanApp.get(this).assetDir, MTU, cacheDir.absolutePath, localProxy,
                 sniffingEnable = sniffing,
             )
             coreFdGiven = true

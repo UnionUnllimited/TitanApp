@@ -28,7 +28,6 @@ object XrayConfigs {
         "youtube.com", "youtu.be", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com",
         "youtube.googleapis.com", "ggpht.com", "youtube-nocookie.com",
     )
-    private val UPDATE_DOMAINS = listOf("github.com", "githubusercontent.com", "githubassets.com")
     private val SERVICE_PROTOCOLS = setOf("freedom", "blackhole", "dns", "loopback")
 
     /** Returns true if the body looks like Xray JSON (object or array of configs). */
@@ -224,7 +223,6 @@ object XrayConfigs {
         assetDir: String,
         mtu: Int,
         logDir: String? = null,
-        proxyTag: String? = null,
         localProxy: com.titanvps.app.vpn.LocalProxy? = null,
         sniffingEnable: Boolean? = null,
     ): String {
@@ -249,8 +247,7 @@ object XrayConfigs {
             // names to IPs, never IPs back to names. Its ip/geoip rules still do, and its DNS
             // servers still pick by domain when a name is resolved. Titan's own YouTube QUIC
             // block below (UDP 443 by domain) stops matching too, so YouTube's QUIC goes the
-            // panel's way again. The GitHub rule still covers app updates: the Updater uses the
-            // HTTP inbound, where the target stays a name.
+            // panel's way again.
             JSONObject().put("enabled", false)
         } else {
             panelSniffing?.put("enabled", true)
@@ -319,16 +316,6 @@ object XrayConfigs {
                 .put("domain", JSONArray(YOUTUBE_DOMAINS.map { "domain:$it" }))
                 .put("outboundTag", blockTag)
         )
-        // App updates come from GitHub and must always go through the server, whatever
-        // the panel's rules say (GitHub is slow or blocked on many Russian networks).
-        if (proxyTag != null) {
-            rules.put(
-                JSONObject()
-                    .put("type", "field")
-                    .put("domain", JSONArray(UPDATE_DOMAINS.map { "domain:$it" }))
-                    .put("outboundTag", proxyTag)
-            )
-        }
         for (i in 0 until oldRules.length()) rules.put(oldRules.get(i))
         routing.put("rules", rules)
 
