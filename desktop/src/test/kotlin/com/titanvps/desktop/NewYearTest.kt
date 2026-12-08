@@ -95,6 +95,23 @@ class NewYearTest {
         assertEquals(0, rowHeight(day(1, 15)))
     }
 
+    private fun greetingHeight(date: LocalDate, on: Boolean): Int {
+        var height = -1
+        render(date) {
+            NewYearHome(on, VpnState.Off, running = false) { Column(Modifier.onSizeChanged { height = it.height }) { NewYearGreetingLine() } }
+        }
+        return height
+    }
+
+    @Test
+    fun homeIsDecoratedInSeasonWithTheSwitchOnOnly() {
+        assertTrue(greetingHeight(day(12, 20), on = true) > 0)
+        assertTrue(greetingHeight(day(1, 1), on = true) > 0)
+        assertEquals(0, greetingHeight(day(12, 20), on = false))
+        assertEquals(0, greetingHeight(day(11, 30), on = true))
+        assertEquals(0, greetingHeight(day(1, 15), on = true))
+    }
+
     @Test
     fun theDecorationsTakeNoClicks() {
         var clicks = 0

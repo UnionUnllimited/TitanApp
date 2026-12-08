@@ -1,13 +1,20 @@
 package com.titanvps.desktop
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -15,7 +22,9 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -43,9 +52,13 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -54,22 +67,24 @@ import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /*
  * «Новогоднее оформление», the same idea as on Android: from 1 December to 14 January by the PC's
- * own date, Главная gets snow behind it and a garland across the top that follows the connection.
- * Its switch is in Настройки › Оформление (on by default, kept in state.json); out of season
- * neither the switch nor anything else shows.
+ * own date, Главная gets snow behind it, a garland across the top that follows the connection, a
+ * snow cap on Выкл | Вкл and a greeting. Its switch is in Настройки › Оформление (on by default,
+ * kept in state.json); out of season neither the switch nor anything else shows.
  *
  * All drawn here (Windows draws emoji poorly). The decorations take no clicks and say nothing to
- * screen readers. One frame loop for the snow and the garland, about 30 frames a second, stopped
- * while the window is in the tray or minimized.
+ * screen readers, only the greeting is read. One frame loop for the snow and the garland, about
+ * 30 frames a second, stopped while the window is in the tray or minimized.
  */
 object NewYear {
     /** 1 December – 14 January, both included. */
@@ -93,6 +108,9 @@ object NewYear {
 internal class NewYearClock(val date: LocalDate, val seconds: () -> Double)
 
 internal val LocalNewYearClock = staticCompositionLocalOf<NewYearClock?> { null }
+
+/** The greeting while Главная is decorated ([NewYearHome]); null: nothing festive. */
+private val LocalFestive = staticCompositionLocalOf<String?> { null }
 
 /** Today by the PC's clock, again after midnight (the app lives in the tray for days). */
 @Composable
@@ -125,7 +143,8 @@ private val SnowTile = Color(0xFF0EA5E9)
 
 /**
  * Главная with the decorations, when they are on: the snow behind [content] (cards, rows and
- * buttons cover it, and it fades out round text), the garland over its top.
+ * buttons cover it, and it fades out round text), the garland over its top; [content] gets the
+ * greeting ([NewYearGreeting]) and the snow cap ([snowCap]).
  */
 @Composable
 fun NewYearHome(state: AppState, content: @Composable () -> Unit) =
@@ -134,15 +153,16 @@ fun NewYearHome(state: AppState, content: @Composable () -> Unit) =
 /** [running]: the window is on screen; in the tray or minimized nothing moves. */
 @Composable
 internal fun NewYearHome(enabled: Boolean, vpn: VpnState, running: Boolean, content: @Composable () -> Unit) {
-    val on = NewYear.decorated(enabled, today())
+    val date = today()
+    val greeting = NewYear.greeting(date)?.takeIf { NewYear.decorated(enabled, date) }
     Box(Modifier.fillMaxSize()) {
-        val time = if (on) rememberFrameTime(running) else null
+        val time = if (greeting != null) rememberFrameTime(running) else null
         // What Главная draws, kept for the snow to see where it is ([Cover]).
         val drawn = if (time != null) rememberGraphicsLayer() else null
         if (time != null && drawn != null) Snowfall(time, drawn, Modifier.fillMaxSize())
         // In a layer of its own meanwhile: a frame of snow draws the snow again, Главная is reused.
         Box(Modifier.fillMaxSize().then(if (drawn != null) Modifier.graphicsLayer().keepDrawing(drawn) else Modifier)) {
-            content()
+            CompositionLocalProvider(LocalFestive provides greeting, content = content)
         }
         if (time != null) GarlandView(vpn, time, Modifier.fillMaxWidth().height(GarlandHeight))
     }
@@ -542,4 +562,123 @@ private fun DrawScope.drawBulb(b: Bulb, look: BulbLook, lit: Float, socket: Colo
         if (lit > 0.01f) drawPath(look.body, look.lit, alpha = lit)
         drawOval(Color.White, look.glint.topLeft, look.glint.size, alpha = 0.28f + 0.3f * lit)
     }
+}
+
+// ------------------------------------------------------------------ greeting
+
+/**
+ * The greeting in Главная's free room above the emblem (a weighted spacer's place: [modifier]
+ * carries the weight), in the gaps round it too; when the window leaves no room, nothing.
+ */
+@Composable
+fun NewYearGreeting(modifier: Modifier) {
+    val text = LocalFestive.current
+    Layout({ if (text != null) GreetingLine(text) }, modifier) { measurables, constraints ->
+        val p = measurables.firstOrNull()?.measure(constraints.copy(minWidth = 0, minHeight = 0, maxHeight = Int.MAX_VALUE))
+        val height = constraints.minHeight
+        // It may take the 12 dp gaps above and below, all but a few dp.
+        val fits = p != null && p.height <= height + 18.dp.roundToPx()
+        layout(constraints.maxWidth, height) {
+            if (fits) p!!.place((constraints.maxWidth - p.width) / 2, (height - p.height) / 2)
+        }
+    }
+}
+
+/** Narrow windows: the greeting as a line of its own under the status. */
+@Composable
+fun NewYearGreetingLine() {
+    LocalFestive.current?.let { GreetingLine(it, Modifier.fillMaxWidth()) }
+}
+
+@Composable
+private fun GreetingLine(text: String, modifier: Modifier = Modifier) {
+    val c = Palette.colors
+    // Gold in the dark, holly red on white: both well over 4.5:1 on the background.
+    val color = if (c.dark) Color(0xFFF5C451) else Color(0xFFB4232C)
+    Row(modifier, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        Crystal(color)
+        Text(text, Modifier.padding(horizontal = 10.dp), color = color, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Crystal(color)
+    }
+}
+
+@Composable
+private fun Crystal(color: Color) {
+    Canvas(Modifier.size(12.dp)) {
+        translate(size.width / 2, size.height / 2) {
+            drawPath(Snow.crystal(size.minDimension / 2), color.copy(alpha = 0.85f), style = Stroke(1.1f * density, cap = StrokeCap.Round))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ snow cap
+
+/**
+ * Snow lying on top of the Выкл | Вкл slider (its own size, clicks and colours as they are),
+ * while Главная is decorated.
+ */
+fun Modifier.snowCap(): Modifier = composed {
+    if (LocalFestive.current == null) return@composed this
+    val dark = Palette.colors.dark
+    drawWithCache {
+        val cap = snowCapShape(size, density)
+        // White on top, its underside in a cool shade, as snow is.
+        val shade = Brush.verticalGradient(
+            if (dark) listOf(Color(0xFFFFFFFF), Color(0xFFEAF1FB), Color(0xFFB8CAE4)) else listOf(Color(0xFFFFFFFF), Color(0xFFF2F6FB), Color(0xFFC3D1E6)),
+            startY = -11f * density, endY = 4f * density,
+        )
+        val ridge = Stroke(1f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        onDrawWithContent {
+            drawContent()
+            translate(0f, 1.5f * density) { drawPath(cap.body, Color.Black.copy(alpha = if (dark) 0.3f else 0.12f)) }
+            drawPath(cap.body, shade)
+            // On the light background white alone would vanish: its upper edge drawn in.
+            if (!dark) drawPath(cap.ridge, Color(0xFFA7B5CB), style = ridge)
+        }
+    }
+}
+
+private class SnowCapShape(val body: Path, val ridge: Path)
+
+/** A drift on the capsule's top edge: three soft mounds, thin at the ends, two drops over the edge. */
+private fun snowCapShape(size: Size, d: Float): SnowCapShape {
+    val w = size.width
+    val r = size.height / 2
+    val from = w * 0.07f
+    val to = w * 0.88f
+    /** The capsule's top edge at [x], a dp into the border. */
+    fun edge(x: Float): Float {
+        val dx = when {
+            x < r -> r - x
+            x > w - r -> x - (w - r)
+            else -> 0f
+        }
+        return r - sqrt((r * r - dx * dx).coerceAtLeast(0f)) + 1f * d
+    }
+    fun mound(u: Float, at: Float, width: Float) = exp(-((u - at) / width).let { it * it })
+    fun thickness(u: Float): Float {
+        val taper = sin(PI * u).toFloat().coerceAtLeast(0f).let { Math.pow(it.toDouble(), 0.45).toFloat() }
+        val mounds = 0.8f * mound(u, 0.2f, 0.11f) + mound(u, 0.46f, 0.13f) + 0.7f * mound(u, 0.75f, 0.1f)
+        return 10f * d * taper * (0.42f + 0.58f * mounds + 0.04f * sin(u * 47f))
+    }
+    fun drop(u: Float) = 3.4f * d * (mound(u, 0.31f, 0.025f) + 0.75f * mound(u, 0.62f, 0.022f))
+    val step = 1.5f * d
+    val ridge = Path()
+    val body = Path()
+    ridge.moveTo(from, edge(from))
+    body.moveTo(from, edge(from))
+    var x = from
+    while (x < to) {
+        x = (x + step).coerceAtMost(to)
+        val y = edge(x) - thickness((x - from) / (to - from))
+        ridge.lineTo(x, y)
+        body.lineTo(x, y)
+    }
+    x = to
+    while (x > from) {
+        x = (x - step).coerceAtLeast(from)
+        body.lineTo(x, edge(x) + drop((x - from) / (to - from)))
+    }
+    body.close()
+    return SnowCapShape(body, ridge)
 }

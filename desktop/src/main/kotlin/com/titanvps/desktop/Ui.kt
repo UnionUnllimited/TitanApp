@@ -656,6 +656,7 @@ private fun ColumnScope.Controls(state: AppState, sub: Subscription, openSubscri
     Spacer(Modifier.height(2.dp))
     Power(state)
     StatusBlock(state)
+    NewYearGreetingLine()
 }
 
 /**
@@ -676,7 +677,7 @@ private fun ControlCentre(state: AppState, sub: Subscription, openSubscription: 
         ) {
             AccountBanner(state)
             HomeSubscriptionCard(state, sub, openSubscription)
-            Spacer(Modifier.weight(1f))
+            NewYearGreeting(Modifier.weight(1f))
             Column(Modifier.widthIn(max = 460.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 // The lines under the emblem come and go: the room they can take is kept above it
                 // (and the check's below the slider), so the slider stays put under the mouse.
@@ -837,7 +838,7 @@ private fun PowerSlider(phase: Phase, failures: Int, onToggle: (Boolean) -> Bool
 
     val height = 68.dp
     val inset = 5.dp
-    BoxWithConstraints(Modifier.fillMaxWidth().height(height).shake(shakes)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().height(height).shake(shakes).snowCap()) {
         val density = LocalDensity.current
         val knobWidth = (maxWidth - inset * 2) / 2
         val maxX = with(density) { (maxWidth - inset * 2 - knobWidth).toPx() }.coerceAtLeast(1f)
