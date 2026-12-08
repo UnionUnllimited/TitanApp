@@ -6,8 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Thin wrapper over libXray's single `Invoke` entrypoint (API v3).
- * See https://github.com/XTLS/libXray#api
+ * Thin wrapper over libXray's single `Invoke` entrypoint (API v3), as described in the
+ * "API" section of libXray's README.
  *
  * Note: libXray allows only one managed Xray instance per process, and ping
  * is rejected while the core is running.

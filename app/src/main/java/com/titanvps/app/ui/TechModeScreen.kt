@@ -196,7 +196,7 @@ internal fun TechModeScreen(
         "Возврат с обхода" to (returnTo?.let { "на «${it.name.trim()}», когда ограничения снимут" } ?: "нет"),
     )
     val newsRows = newsRows(viewModel.newsDiagnostics(), sub, news.unread)
-    val accessRows = TechChecks.ACCESS_URLS.map { it.removePrefix("https://") to (access[it] ?: "—") }
+    val accessRows = TechChecks.ACCESS_URLS.map { TechChecks.accessLabel(it) to (access[it] ?: "—") }
     val serverRows = endpoints.map { "${it.label} (${it.protocol}, ${it.host}:${it.port})" to (tcp[it.key] ?: "—") }
 
     fun report(): String = buildString {
@@ -378,12 +378,19 @@ private fun networkRows(context: Context): List<Pair<String, String>> {
 /** Network checks of the tech screen. Only public hosts: the repo is public. */
 private object TechChecks {
 
+    /** Where app updates come from (Yandex Object Storage, the Updater). */
+    private const val UPDATES_URL = "https://storage.yandexcloud.net"
+
     val ACCESS_URLS = listOf(
         "https://api1.titanvps.su", "https://api2.titanvps.online",
-        "https://github.com", "https://t.me",
+        UPDATES_URL, "https://t.me",
         "https://www.google.com", "https://www.youtube.com", "https://www.instagram.com",
         "https://ya.ru", "https://vk.com", "https://www.gosuslugi.ru",
     )
+
+    fun accessLabel(url: String): String =
+        if (url == UPDATES_URL) "Обновления (storage.yandexcloud.net)" else url.removePrefix("https://")
+
     private val TRACE_URLS = listOf("https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace")
 
     val direct: OkHttpClient = OkHttpClient.Builder()
