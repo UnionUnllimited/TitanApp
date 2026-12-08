@@ -214,7 +214,7 @@ fun App(state: AppState) {
                         Sidebar(tab, compact, state) { tab = it }
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             when (tab) {
-                                Tab.HOME -> Home(state, sub, openSubscription = { tab = Tab.SUBSCRIPTION }, openProfile = { tab = Tab.PROFILE })
+                                Tab.HOME -> NewYearHome(state) { Home(state, sub, openSubscription = { tab = Tab.SUBSCRIPTION }, openProfile = { tab = Tab.PROFILE }) }
                                 Tab.SUBSCRIPTION -> SubscriptionPage(state, sub)
                                 Tab.NEWS -> NewsPage(state, sub) { to ->
                                     tab = when (to) {

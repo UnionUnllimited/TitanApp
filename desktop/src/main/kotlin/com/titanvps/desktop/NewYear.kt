@@ -1,22 +1,75 @@
 package com.titanvps.desktop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas as BitmapCanvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.random.Random
 import kotlinx.coroutines.delay
 
 /*
  * «Новогоднее оформление», the same idea as on Android: from 1 December to 14 January by the PC's
- * own date. Its switch is in Настройки › Оформление (on by default, kept in state.json); out of
- * season it doesn't show.
+ * own date, Главная gets snow behind it and a garland across the top that follows the connection.
+ * Its switch is in Настройки › Оформление (on by default, kept in state.json); out of season
+ * neither the switch nor anything else shows.
+ *
+ * All drawn here (Windows draws emoji poorly). The decorations take no clicks and say nothing to
+ * screen readers. One frame loop for the snow and the garland, about 30 frames a second, stopped
+ * while the window is in the tray or minimized.
  */
 object NewYear {
     /** 1 December – 14 January, both included. */
@@ -69,3 +122,424 @@ internal fun NewYearSettingRow(on: Boolean, onChange: (Boolean) -> Unit) {
 }
 
 private val SnowTile = Color(0xFF0EA5E9)
+
+/**
+ * Главная with the decorations, when they are on: the snow behind [content] (cards, rows and
+ * buttons cover it, and it fades out round text), the garland over its top.
+ */
+@Composable
+fun NewYearHome(state: AppState, content: @Composable () -> Unit) =
+    NewYearHome(state.newYearDecor, state.vpn, running = state.windowShown, content)
+
+/** [running]: the window is on screen; in the tray or minimized nothing moves. */
+@Composable
+internal fun NewYearHome(enabled: Boolean, vpn: VpnState, running: Boolean, content: @Composable () -> Unit) {
+    val on = NewYear.decorated(enabled, today())
+    Box(Modifier.fillMaxSize()) {
+        val time = if (on) rememberFrameTime(running) else null
+        // What Главная draws, kept for the snow to see where it is ([Cover]).
+        val drawn = if (time != null) rememberGraphicsLayer() else null
+        if (time != null && drawn != null) Snowfall(time, drawn, Modifier.fillMaxSize())
+        // In a layer of its own meanwhile: a frame of snow draws the snow again, Главная is reused.
+        Box(Modifier.fillMaxSize().then(if (drawn != null) Modifier.graphicsLayer().keepDrawing(drawn) else Modifier)) {
+            content()
+        }
+        if (time != null) GarlandView(vpn, time, Modifier.fillMaxWidth().height(GarlandHeight))
+    }
+}
+
+private fun Modifier.keepDrawing(layer: GraphicsLayer): Modifier = drawWithContent {
+    layer.record { this@drawWithContent.drawContent() }
+    drawLayer(layer)
+}
+
+/** Seconds of animation; counts only while [running] (the window on screen), on from where it stopped. */
+@Composable
+private fun rememberFrameTime(running: Boolean): () -> Double {
+    LocalNewYearClock.current?.let { return it.seconds }
+    val seconds = remember { mutableDoubleStateOf(0.0) }
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        val from = seconds.doubleValue
+        val start = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { seconds.doubleValue = from + (it - start) / 1e9 }
+            // The next frame after this: about 30 a second, half the work of 60, still smooth for slow snow.
+            delay(FRAME_GAP_MS)
+        }
+    }
+    return remember { { seconds.doubleValue } }
+}
+
+private const val FRAME_GAP_MS = 24L
+
+// ------------------------------------------------------------------ snow
+
+internal class Flake(
+    /** dp from the left; the fall's start as a share of it. */
+    val x: Float,
+    val y: Float,
+    /** Radius, dp; a crystal's arm. */
+    val size: Float,
+    /** dp a second down; dp and radians a second for the sway. */
+    val speed: Float,
+    val sway: Float,
+    val swayRate: Float,
+    val phase: Float,
+    val alpha: Float,
+    val crystal: Boolean,
+    /** Degrees a second. */
+    val spin: Float,
+)
+
+internal object Snow {
+    /** One flake to this many dp² of the area: about 70 in the usual window, at most 90. */
+    private const val AREA_PER_FLAKE = 12_000f
+
+    fun count(widthDp: Float, heightDp: Float): Int = (widthDp * heightDp / AREA_PER_FLAKE).roundToInt().coerceIn(16, 90)
+
+    /** Far, middle and near: smaller, slower and fainter the farther; a few six-armed crystals. */
+    fun flakes(widthDp: Float, heightDp: Float): List<Flake> {
+        val count = count(widthDp, heightDp)
+        val rnd = Random(2027)
+        // Each in its own lane across, shuffled, so they don't bunch up.
+        val lanes = (0 until count).shuffled(rnd)
+        fun range(a: Float, b: Float) = a + (b - a) * rnd.nextFloat()
+        return List(count) { i ->
+            val x = (lanes[i] + rnd.nextFloat()) / count * widthDp
+            val y = rnd.nextFloat()
+            val crystal = i % 9 == 4
+            val depth = rnd.nextFloat()
+            val phase = range(0f, 2 * PI.toFloat())
+            val swayRate = range(0.45f, 1.0f)
+            when {
+                crystal -> Flake(x, y, range(5.5f, 8f), range(14f, 21f), range(6f, 12f), swayRate, phase, range(0.55f, 0.75f), true, range(8f, 18f) * if (rnd.nextBoolean()) 1 else -1)
+                depth < 0.4f -> Flake(x, y, range(1.1f, 1.6f), range(11f, 16f), range(3f, 6f), swayRate, phase, range(0.35f, 0.5f), false, 0f)
+                depth < 0.77f -> Flake(x, y, range(1.8f, 2.5f), range(18f, 25f), range(5f, 10f), swayRate, phase, range(0.5f, 0.66f), false, 0f)
+                else -> Flake(x, y, range(2.8f, 3.6f), range(27f, 36f), range(8f, 14f), swayRate, phase, range(0.6f, 0.75f), false, 0f)
+            }
+        }
+    }
+
+    /** A six-armed crystal with two pairs of side branches, its arm [arm] px long, round the origin. */
+    fun crystal(arm: Float): Path = Path().apply {
+        for (k in 0 until 6) {
+            val a = k * PI / 3
+            fun to(along: Float, side: Float): Offset {
+                val (c, s) = cos(a).toFloat() to sin(a).toFloat()
+                return Offset((along * c - side * s) * arm, (along * s + side * c) * arm)
+            }
+            fun line(from: Offset, to: Offset) { moveTo(from.x, from.y); lineTo(to.x, to.y) }
+            line(Offset.Zero, to(1f, 0f))
+            for ((at, len) in listOf(0.5f to 0.3f, 0.76f to 0.18f)) {
+                line(to(at, 0f), to(at + len * 0.5f, len * 0.87f))
+                line(to(at, 0f), to(at + len * 0.5f, -len * 0.87f))
+            }
+        }
+    }
+}
+
+/**
+ * The snow behind Главная: soft round flakes and a few crystals, falling and swaying, in a seamless
+ * loop. Each fades out where Главная has something drawn ([drawn], see [Cover]), so none sits by text.
+ */
+@Composable
+private fun Snowfall(time: () -> Double, drawn: GraphicsLayer, modifier: Modifier) {
+    val c = Palette.colors
+    // White in the dark; on the light background white wouldn't show: a pale ice blue.
+    val dot = if (c.dark) Color.White else Color(0xFF8BA4CE)
+    val ice = if (c.dark) Color(0xFFDCE8FF) else Color(0xFF7D98C6)
+    val fade = if (c.dark) 1f else 0.9f
+    Spacer(
+        modifier.clipToBounds().drawWithCache {
+            val flakes = Snow.flakes(size.width / density, size.height / density)
+            // Made once, drawn where each flake is.
+            val looks = flakes.map { f ->
+                if (f.crystal) {
+                    Snow.crystal(f.size * density)
+                } else {
+                    val a = f.alpha * fade
+                    Brush.radialGradient(
+                        0f to dot.copy(alpha = a), 0.45f to dot.copy(alpha = a * 0.8f), 1f to dot.copy(alpha = 0f),
+                        center = Offset.Zero, radius = f.size * density * 1.8f,
+                    )
+                }
+            }
+            val stroke = Stroke(1.1f * density, cap = StrokeCap.Round)
+            val margin = 16f * density
+            val travel = size.height + 2 * margin
+            val maker = CoverMaker(size, density)
+            var cover: Cover? = null
+            var coverAt = 0.0
+            var frames = 0
+            onDrawBehind {
+                val t = time()
+                // Главная as it is now, twice a second (and on the first frames, until it has been drawn).
+                if (frames++ < 3 || abs(t - coverAt) >= 0.5) maker.make(drawn, layoutDirection)?.let { cover = it; coverAt = t }
+                // None before it's known where Главная is (its very first frame).
+                val where = cover ?: return@onDrawBehind
+                flakes.forEachIndexed { i, f ->
+                    val y = ((f.y * travel + f.speed * density * t) % travel).toFloat() - margin
+                    val x = f.x * density + f.sway * density * sin(f.swayRate * t + f.phase).toFloat()
+                    // Gone before its edge reaches anything drawn.
+                    val clear = (1f - where.near(x, y, f.size * density * if (f.crystal) 1f else 1.8f)).let { it * it }
+                    if (clear < 0.02f) return@forEachIndexed
+                    translate(x, y) {
+                        when (val look = looks[i]) {
+                            is Path -> rotate((f.spin * t % 360).toFloat(), Offset.Zero) { drawPath(look, ice, f.alpha * fade * clear, stroke) }
+                            is Brush -> drawCircle(look, f.size * density * 1.8f, Offset.Zero, alpha = clear)
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/**
+ * Where Главная has something drawn, coarsely, a cell to 4 dp: text, cards, rows, the emblem, even
+ * a faint tint (the picked server's), and a few dp round them. 0 in the open, 1 there.
+ */
+private class Cover(private val cols: Int, private val rows: Int, private val cell: Float, private val values: FloatArray) {
+    /** At [x], [y] px. */
+    fun at(x: Float, y: Float): Float {
+        val fx = (x / cell - 0.5f).coerceIn(0f, cols - 1f)
+        val fy = (y / cell - 0.5f).coerceIn(0f, rows - 1f)
+        val x0 = fx.toInt()
+        val y0 = fy.toInt()
+        val x1 = min(x0 + 1, cols - 1)
+        val y1 = min(y0 + 1, rows - 1)
+        val ax = fx - x0
+        val ay = fy - y0
+        fun v(i: Int, j: Int) = values[j * cols + i]
+        return (v(x0, y0) * (1 - ax) + v(x1, y0) * ax) * (1 - ay) + (v(x0, y1) * (1 - ax) + v(x1, y1) * ax) * ay
+    }
+
+    /** The most of it in a flake [r] px round [x], [y]. */
+    fun near(x: Float, y: Float, r: Float): Float = maxOf(at(x, y), at(x - r, y), at(x + r, y), at(x, y - r), at(x, y + r))
+}
+
+/** Makes [Cover] for a size, again and again on the same buffers: Главная drawn small, a pixel to a cell. */
+private class CoverMaker(size: Size, private val density: Float) {
+    private val cell = 4f * density
+    private val cols = ceil(size.width / cell).toInt().coerceAtLeast(2)
+    private val rows = ceil(size.height / cell).toInt().coerceAtLeast(2)
+    private val bitmap = ImageBitmap(cols, rows)
+    private val canvas = BitmapCanvas(bitmap)
+    private val scope = CanvasDrawScope()
+    private val pixels = IntArray(cols * rows)
+    private val a = FloatArray(cols * rows)
+    private val b = FloatArray(cols * rows)
+
+    /** [drawn] as it is now; null until it has been drawn once. */
+    fun make(drawn: GraphicsLayer, layoutDirection: LayoutDirection): Cover? {
+        if (drawn.size.width <= 0 || drawn.size.height <= 0) return null
+        scope.draw(Density(density), layoutDirection, canvas, Size(cols.toFloat(), rows.toFloat())) {
+            drawRect(Color.Transparent, blendMode = BlendMode.Src)
+            scale(1 / cell, Offset.Zero) { drawLayer(drawn) }
+        }
+        bitmap.readPixels(pixels)
+        // An 8 % tint counts as fully there.
+        for (i in pixels.indices) a[i] = ((pixels[i] ushr 24) * (12f / 255f)).coerceAtMost(1f)
+        // Grown by two cells, then softened over two more; across, then down each time.
+        pass(a, b, across = true, grow = true)
+        pass(b, a, across = false, grow = true)
+        pass(a, b, across = true, grow = false)
+        pass(b, a, across = false, grow = false)
+        return Cover(cols, rows, cell, a.copyOf())
+    }
+
+    /** Each cell the most ([grow]) or the mean of the cells up to two away along a row ([across]) or a column. */
+    private fun pass(src: FloatArray, dst: FloatArray, across: Boolean, grow: Boolean) {
+        val n = if (across) cols else rows
+        val lines = if (across) rows else cols
+        val step = if (across) 1 else cols
+        for (line in 0 until lines) {
+            val base = if (across) line * cols else line
+            for (i in 0 until n) {
+                val from = max(0, i - 2)
+                val to = min(n - 1, i + 2)
+                var acc = 0f
+                for (k in from..to) {
+                    val v = src[base + k * step]
+                    acc = if (grow) max(acc, v) else acc + v
+                }
+                dst[base + i * step] = if (grow) acc else acc / (to - from + 1)
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ garland
+
+private val GarlandHeight = 44.dp
+
+/** Red, gold, green, blue: as lit, in the dark and on white. */
+private val BulbsDark = listOf(Color(0xFFFF4D5E), Color(0xFFFFC23D), Color(0xFF3EDB86), Color(0xFF4F9DFF))
+private val BulbsLight = listOf(Color(0xFFE5243B), Color(0xFFF2A900), Color(0xFF17A34A), Color(0xFF2F6FED))
+
+private class Bulb(val at: Offset, val tilt: Float, val color: Int, val twinkle: Float, val phase: Float)
+
+private class GarlandShape(val wire: Path, val hooks: List<Offset>, val bulbs: List<Bulb>)
+
+internal object Garland {
+    /** 10 to 16 bulbs, about one to 72 dp. */
+    fun bulbCount(widthDp: Float): Int = (widthDp / 72f).roundToInt().coerceIn(10, 16)
+
+    /** Swags of about 260 dp between hooks along the top edge. */
+    fun swagCount(widthDp: Float): Int = max(1, (widthDp / 260f).roundToInt())
+
+    /** How lit each bulb is (0 dim, 1 full) in [mode] at [t] seconds. */
+    fun level(mode: Mode, i: Int, n: Int, t: Double, twinkle: Float = 2.4f, phase: Float = 0f): Float = when (mode) {
+        Mode.OFF -> 0f
+        // A light running along: a bright head, a short tail, the rest barely on.
+        Mode.CONNECTING, Mode.DISCONNECTING -> {
+            val at = if (mode == Mode.CONNECTING) i else n - 1 - i
+            val cycle = n + 3
+            val head = (t * 9.0) % cycle
+            val d = (head - at).toFloat()
+            val lit = when {
+                d in -1f..0f -> 1f + d
+                d in 0f..3f -> (1f - d / 3f).let { it * it }
+                else -> 0f
+            }
+            0.12f + 0.88f * lit
+        }
+        // Glowing, each softly at its own pace.
+        Mode.ON -> 0.74f + 0.26f * (0.5f + 0.5f * sin(2 * PI * t / twinkle + phase).toFloat())
+    }
+
+    enum class Mode { OFF, CONNECTING, ON, DISCONNECTING }
+
+    fun mode(vpn: VpnState): Mode = when (vpn) {
+        VpnState.Connecting -> Mode.CONNECTING
+        is VpnState.Connected -> Mode.ON
+        VpnState.Disconnecting -> Mode.DISCONNECTING
+        else -> Mode.OFF
+    }
+}
+
+private fun garlandShape(width: Float, d: Float): GarlandShape {
+    val swags = Garland.swagCount(width / d)
+    val span = width / swags
+    val top = 1.5f * d
+    val sag = 10f * d
+    val wire = Path().apply {
+        moveTo(0f, top)
+        for (s in 0 until swags) quadraticTo(s * span + span / 2, top + 2 * sag, (s + 1) * span, top)
+    }
+    val hooks = (0..swags).map { Offset(it * span, top) }
+    val measure = PathMeasure().apply { setPath(wire, false) }
+    val n = Garland.bulbCount(width / d)
+    val rnd = Random(31)
+    val bulbs = List(n) { i ->
+        val dist = (i + 0.5f) / n * measure.length
+        val p = measure.getPosition(dist)
+        val tan = measure.getTangent(dist)
+        // Across the wire, a little to one side and the other in turn.
+        val slope = Math.toDegrees(atan2(tan.y, tan.x).toDouble()).toFloat()
+        Bulb(p, slope * 0.8f + if (i % 2 == 0) 8f else -8f, i % 4, 1.8f + 1.6f * rnd.nextFloat(), rnd.nextFloat() * 6.28f)
+    }
+    return GarlandShape(wire, hooks, bulbs)
+}
+
+/** Mode changes fade over [FADE_S] seconds: from what it was to what it is. */
+private class ModeTrack(var current: Garland.Mode) {
+    var previous = current
+    var since = Double.NEGATIVE_INFINITY
+}
+
+private const val FADE_S = 0.6
+
+/** The garland: dim while off, a light running along while it connects, glowing and twinkling once on. */
+@Composable
+private fun GarlandView(vpn: VpnState, time: () -> Double, modifier: Modifier) {
+    val c = Palette.colors
+    val mode = Garland.mode(vpn)
+    val track = remember { ModeTrack(mode) }
+    val colors = if (c.dark) BulbsDark else BulbsLight
+    val dimTo = if (c.dark) Color(0xFF283041) else Color(0xFFC7CEDA)
+    val wireColor = if (c.dark) Color(0xFF41566A) else Color(0xFF7D8B99)
+    val socket = if (c.dark) Color(0xFF55627A) else Color(0xFF8A96A8)
+    Spacer(
+        modifier.graphicsLayer().clipToBounds().drawWithCache {
+            val shape = garlandShape(size.width, density)
+            val looks = shape.bulbs.map { bulbLook(it, colors[it.color], lerp(colors[it.color], dimTo, 0.62f), c.dark, density) }
+            val wireStroke = Stroke(1.3f * density, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            val levels = FloatArray(shape.bulbs.size)
+            onDrawBehind {
+                // Dim and settled: nothing moves, the clock isn't read, the layer is drawn once.
+                val settled = mode == Garland.Mode.OFF && track.current == mode && track.since.isInfinite()
+                val t = if (settled) 0.0 else time()
+                if (track.current != mode) {
+                    track.previous = track.current
+                    track.current = mode
+                    track.since = t
+                }
+                val k = ((t - track.since) / FADE_S).coerceIn(0.0, 1.0).toFloat().let { it * it * (3 - 2 * it) }
+                // Faded in: settled from now on (dim needs no clock).
+                if (k >= 1f) track.since = Double.NEGATIVE_INFINITY
+                val n = levels.size
+                for (i in 0 until n) {
+                    val b = shape.bulbs[i]
+                    val from = Garland.level(track.previous, i, n, t, b.twinkle, b.phase)
+                    val to = Garland.level(track.current, i, n, t, b.twinkle, b.phase)
+                    levels[i] = from + (to - from) * k
+                }
+                // The glow first, under the wire and the glass.
+                for (i in 0 until n) if (levels[i] > 0.02f) drawCircle(looks[i].glow, 18f * density, looks[i].glowAt, alpha = levels[i])
+                drawPath(shape.wire, wireColor, style = wireStroke)
+                for (h in shape.hooks) drawCircle(socket, 1.9f * density, h)
+                for (i in 0 until n) drawBulb(shape.bulbs[i], looks[i], levels[i], socket)
+            }
+        },
+    )
+}
+
+private fun bulbCenter(b: Bulb, d: Float): Offset {
+    val a = Math.toRadians(b.tilt.toDouble())
+    val down = 9.6f * d
+    return b.at + Offset(-sin(a).toFloat() * down, cos(a).toFloat() * down)
+}
+
+/** A bulb's glass, dim and lit (drawn over the dim one as much as it's lit), and its glow; made once. */
+private class BulbLook(val body: Path, val dim: Brush, val lit: Brush, val glint: Rect, val glow: Brush, val glowAt: Offset)
+
+private fun bulbLook(b: Bulb, bright: Color, dim: Color, dark: Boolean, d: Float): BulbLook {
+    // Upright at b.at, turned by its tilt when drawn.
+    val x = b.at.x
+    val top = b.at.y + 3f * d
+    val w = 8f * d
+    val h = 12f * d
+    val body = Path().apply {
+        // Narrower at the socket, round below.
+        moveTo(x, top)
+        cubicTo(x + w * 0.42f, top, x + w * 0.5f, top + h * 0.45f, x + w * 0.5f, top + h * 0.62f)
+        cubicTo(x + w * 0.5f, top + h * 0.88f, x + w * 0.27f, top + h, x, top + h)
+        cubicTo(x - w * 0.27f, top + h, x - w * 0.5f, top + h * 0.88f, x - w * 0.5f, top + h * 0.62f)
+        cubicTo(x - w * 0.5f, top + h * 0.45f, x - w * 0.42f, top, x, top)
+        close()
+    }
+    fun glass(color: Color, core: Float) = Brush.radialGradient(
+        0f to lerp(color, Color.White, core), 0.55f to color, 1f to lerp(color, Color.Black, if (dark) 0.25f else 0.12f),
+        center = Offset(x - w * 0.12f, top + h * 0.5f), radius = h * 0.62f,
+    )
+    val glowAt = bulbCenter(b, d)
+    val glow = Brush.radialGradient(
+        0f to bright.copy(alpha = if (dark) 0.6f else 0.42f), 0.4f to bright.copy(alpha = if (dark) 0.24f else 0.16f), 1f to bright.copy(alpha = 0f),
+        center = glowAt, radius = 18f * d,
+    )
+    val glint = Rect(Offset(x - w * 0.32f, top + h * 0.34f), Size(w * 0.2f, h * 0.3f))
+    return BulbLook(body, glass(dim, 0f), glass(bright, 0.45f), glint, glow, glowAt)
+}
+
+/** One bulb hanging from [b]'s point on the wire: the socket, the glass, a glint. */
+private fun DrawScope.drawBulb(b: Bulb, look: BulbLook, lit: Float, socket: Color) {
+    val d = density
+    rotate(b.tilt, b.at) {
+        drawRoundRect(socket, Offset(b.at.x - 2.5f * d, b.at.y - 0.6f * d), Size(5f * d, 4f * d), CornerRadius(1.2f * d))
+        drawPath(look.body, look.dim)
+        if (lit > 0.01f) drawPath(look.body, look.lit, alpha = lit)
+        drawOval(Color.White, look.glint.topLeft, look.glint.size, alpha = 0.28f + 0.3f * lit)
+    }
+}
