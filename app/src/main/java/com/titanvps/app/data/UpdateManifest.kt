@@ -6,8 +6,8 @@ import org.json.JSONObject
 
 /**
  * The in-app updater's side of the update storage (Yandex Object Storage, S3-compatible). CI
- * (.github/workflows/android.yml, scripts/publish-android-s3.sh) uploads a release's APKs to
- * `android/<versionCode>/` and then, last, `android/latest.json`:
+ * (scripts/publish-android-s3.sh) uploads a release's APKs to `android/<versionCode>/` and then,
+ * last, `android/latest.json`:
  *
  *     {"versionCode": 340, "versionName": "0.1.340",
  *      "apks": {"arm64":     {"file": "340/titan-vps-arm64.apk", "sha256": "<64 lowercase hex>", "size": 123},

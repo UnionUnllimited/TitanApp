@@ -21,6 +21,7 @@
 | `ios/Shared/` | Код, общий для приложения и расширений (включение VPN, интенты переключателя и кнопок Live Activity, данные Live Activity, круглые флаги) |
 | `ios/project.yml` | Проект Xcode (XcodeGen) |
 | `scripts/build-libxray.sh` | Сборка libXray для Android |
+| `scripts/publish-android-s3.sh` | Выкладка APK Android в Yandex Object Storage для обновлялки (из `android.yml`) |
 | `scripts/build-libxray-ios.sh` | Сборка `LibXray.xcframework` для iOS (libXray v26.9.30 в режиме `local` с изменённым Xray-core) |
 | `scripts/download-flags-ios.sh` | Флаги для iOS: SVG из npm-пакета `flag-icons` → `ios/Shared/Flags.xcassets` (создаётся в CI, в репозитории его нет) |
 | `scripts/ios-patches/xray-tfo/` | Патч Xray-core для TCP Fast Open на iOS и Windows (`apply.py` и Go-файлы) |
@@ -51,6 +52,38 @@
   в `ios/TitanVPS`, `ios/TitanTunnel` и `ios/TitanWidgets`.
 
 Ядро iOS долго собирается без кэша: кэш сбрасывается при изменении `scripts/ios-patches/**`.
+
+## Обновления Android
+
+Обновлялка Android («Обновление приложения» в Настройках; пока VPN включён — проверка через 15 секунд
+после подключения и дальше раз в 12 часов, `TitanVpnService.watchUpdates`) берёт новые версии из
+Yandex Object Storage и ходит туда напрямую, мимо VPN: приложение исключено из своего туннеля.
+Формат и проверки — `app/.../data/UpdateManifest.kt`, скачивание и установка — `app/.../data/Updater.kt`,
+выкладка — `scripts/publish-android-s3.sh` (вызывается из `android.yml`).
+
+- Настройки CI (Settings → Secrets and variables → Actions): переменная `YC_S3_BUCKET` — имя бакета,
+  секреты `YC_S3_KEY_ID` и `YC_S3_SECRET` — статический ключ сервисного аккаунта с ролью
+  `storage.uploader` на этот бакет. Объекты бакета должны читаться публично: приложение скачивает без ключей.
+- Адрес `https://storage.yandexcloud.net/<бакет>` попадает в сборку из переменной окружения
+  `TITAN_UPDATES_URL` (`BuildConfig.UPDATES_URL`), в коде его нет; не-https адрес останавливает сборку.
+  Сборка без него (например, локальная) на «Обновление приложения» отвечает «В этой сборке проверка
+  обновлений недоступна».
+- Раскладка: `android/<versionCode>/titan-vps-arm64.apk`, `titan-vps-armv7.apk`, `titan-vps-universal.apk`,
+  затем последним `android/latest.json` (`Cache-Control: no-cache`):
+  `{"versionCode": 340, "versionName": "0.1.340", "apks": {"arm64": {"file": "340/titan-vps-arm64.apk", "sha256": "…", "size": …}, "armv7": {…}, "universal": {…}}}`.
+  `file` — путь от папки манифеста, только `<цифры>/<имя файла>`. Приложение берёт APK своего процессора
+  (arm64 или armv7), иначе universal, предлагает только версию новее установленной и ставит файл, только
+  если совпали размер (когда он указан) и SHA-256, иначе удаляет его.
+- Релиз (ветка по умолчанию и `main`): без переменной или любого из секретов задача падает первым шагом
+  («S3 settings missing: …»). APK и манифест выкладываются до GitHub-релиза; если скачать их публично
+  нельзя, задача падает и GitHub-релиза нет. Если в `android/latest.json` уже версия новее, чем у этого
+  запуска, скрипт его не трогает: перезапуск старой сборки не откатывает пользователей.
+- GitHub-релиз `android-N` остаётся: приложения, выпущенные до перехода на Yandex Object Storage, ищут
+  обновление в `releases/latest` и так получают версию, которая дальше обновляется из хранилища.
+- Тестовые сборки (`android-dev/**`): при заданных настройках APK выкладываются в
+  `android-test/<versionCode>/` без манифеста (ссылки — в сводке запуска), обновлялка их не предлагает;
+  без настроек шаг пропускается с уведомлением. Pre-release `android-test-N` остаётся.
+- Остальные ветки и pull request ничего не выкладывают и собираются без секретов.
 
 ## Где что в коде
 
