@@ -95,6 +95,8 @@ object Repository {
         val newsNotifiedAt: Long = 0,
         /** «Уведомлять о новостях»: a balloon by the tray for a new post while the window is hidden. */
         val newsNotify: Boolean = true,
+        /** «Новогоднее оформление» (NewYear.kt): on by default, also for a file from before it. */
+        val newYearDecor: Boolean = true,
         /**
          * «Российские приложения без VPN» (on by default, also for a file from before it, as on
          * Android), the Russian programs switched off inside it (their ids), and those found on
@@ -144,6 +146,7 @@ internal object StateJson {
             o.optBoolean("reconnectAfterUpdate", false),
             newsSeenAt = o.optLong("newsSeenAt"), newsBaseline = o.optLong("newsBaseline"),
             newsNotifiedAt = o.optLong("newsNotifiedAt"), newsNotify = o.optBoolean("newsNotify", true),
+            newYearDecor = o.optBoolean("newYearDecor", true),
             ruAppsBypass = o.optBoolean("ruAppsBypass", true), ruAppsOff = names("ruAppsOff"),
             ruFound = RuPrograms.fromJson(o.optJSONArray("ruFound")),
         )
@@ -159,6 +162,7 @@ internal object StateJson {
             .put("reminded", JSONArray(state.reminded.sorted()))
             .put("newsSeenAt", state.newsSeenAt).put("newsBaseline", state.newsBaseline)
             .put("newsNotifiedAt", state.newsNotifiedAt).put("newsNotify", state.newsNotify)
+            .put("newYearDecor", state.newYearDecor)
             .put("ruAppsBypass", state.ruAppsBypass).put("ruAppsOff", JSONArray(state.ruAppsOff.sorted()))
             .put("ruFound", RuPrograms.toJson(state.ruFound))
         if (state.reconnectAfterUpdate) o.put("reconnectAfterUpdate", true)
