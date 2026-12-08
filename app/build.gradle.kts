@@ -13,6 +13,24 @@ require(updatesUrl.isEmpty() || Regex("""https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[
     "TITAN_UPDATES_URL must be an https URL like https://storage.yandexcloud.net/<bucket>"
 }
 
+/** The privacy policy the app shows (Настройки, О приложении): docs/PRIVACY-ANDROID.md as it is. */
+abstract class PrivacyPolicyAsset : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val policy: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        policy.get().asFile.copyTo(File(out, "privacy-android.md"))
+    }
+}
+
 android {
     namespace = "com.titanvps.app"
     compileSdk = 36
@@ -88,6 +106,15 @@ android {
 
 kotlin {
     jvmToolchain(17)
+}
+
+androidComponents {
+    onVariants { variant ->
+        val task = tasks.register<PrivacyPolicyAsset>("${variant.name}PrivacyPolicyAsset") {
+            policy.set(rootProject.layout.projectDirectory.file("docs/PRIVACY-ANDROID.md"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(task, PrivacyPolicyAsset::outputDir)
+    }
 }
 
 dependencies {

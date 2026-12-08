@@ -117,6 +117,7 @@ internal fun ProfileScreen(
     var confirmReset by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var about by remember { mutableStateOf(false) }
+    var privacy by remember { mutableStateOf(false) }
     var askCode by remember { mutableStateOf(false) }
     // Hidden entry: 7 taps on Версия, at most 3 s apart.
     var versionTaps by remember { mutableIntStateOf(0) }
@@ -293,11 +294,7 @@ internal fun ProfileScreen(
                     "Политика конфиденциальности",
                     Icons.Filled.PanTool,
                     palette.primary,
-                    onClick = { context.openUrl(PRIVACY_URL) },
-                    showChevron = false,
-                    trailing = {
-                        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(13.dp), tint = palette.textTertiary)
-                    },
+                    onClick = { privacy = true },
                 )
                 RowDivider()
                 // No highlight: the way in to Технический режим stays hidden.
@@ -357,6 +354,7 @@ internal fun ProfileScreen(
     }
 
     if (about) AboutSheet(supportUrl) { about = false }
+    if (privacy) PrivacySheet { privacy = false }
     if (askCode) {
         TechCodeDialog(
             onDismiss = { askCode = false },

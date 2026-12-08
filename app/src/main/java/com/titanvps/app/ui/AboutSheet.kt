@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -16,7 +15,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.HeadsetMic
 import androidx.compose.material.icons.filled.Memory
@@ -27,10 +25,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.TileMode
@@ -55,15 +55,13 @@ import com.titanvps.app.ui.theme.fixedSp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Политика конфиденциальности: docs/PRIVACY-ANDROID.md of the repository's default branch. */
-internal const val PRIVACY_URL = "https://github.com/UnionUnllimited/TitanApp/blob/HEAD/docs/PRIVACY-ANDROID.md"
-
 /** О приложении: the logo, the version, where to write and what the app is built from (iOS AboutSheet). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AboutSheet(supportUrl: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val palette = Titan.palette
+    var privacy by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         // Half open first, as iOS's 440 pt detent: Открытый исходный код is a drag up.
@@ -105,7 +103,7 @@ internal fun AboutSheet(supportUrl: String, onDismiss: () -> Unit) {
                     Box(
                         Modifier
                             .align(Alignment.CenterHorizontally)
-                            .pressable(onClick = { context.openUrl(PRIVACY_URL) })
+                            .pressable(onClick = { privacy = true })
                             .heightIn(min = 44.dp)
                             .padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center,
@@ -116,31 +114,33 @@ internal fun AboutSheet(supportUrl: String, onDismiss: () -> Unit) {
                 OpenSourceSection(Modifier.padding(top = 8.dp))
             }
         }
+        // Over this sheet: back (or a swipe) returns to it.
+        if (privacy) PrivacySheet { privacy = false }
     }
 }
 
-/** A part of the app with its repositories on GitHub ("owner/name"). */
-private class OpenSourcePart(val name: String, val detail: String, val repos: List<String>)
+/** A part of the app and its license (an SPDX id; null: none to name). */
+private class OpenSourcePart(val name: String, val detail: String, val license: String?)
 
 /**
  * What the Android app is built from (scripts/build-libxray.sh, download-plugins.sh,
  * download-flags-android.sh); [xray]: the core's version, as libXray tells it.
  */
 private fun openSourceParts(xray: String?) = listOf(
-    OpenSourcePart("Titan VPS", "Исходный код приложения Titan VPS", listOf("UnionUnllimited/TitanApp")),
+    OpenSourcePart("Titan VPS", "Исходный код приложения Titan VPS", null),
     OpenSourcePart(
         "Ядро VPN",
         "Xray-core" + (xray?.let { " v" + it.removePrefix("v") } ?: "") + " (через libXray)",
-        listOf("XTLS/Xray-core"),
+        "MPL-2.0",
     ),
-    OpenSourcePart("libXray", "Xray-core для мобильных приложений", listOf("XTLS/libXray")),
-    OpenSourcePart("sing-box", "Клиенты протоколов TUIC, AnyTLS, ShadowTLS и SSH", listOf("SagerNet/sing-box")),
-    OpenSourcePart("NaiveProxy", "Клиент протокола Naive (на сетевом стеке Chromium)", listOf("klzgrad/naiveproxy")),
-    OpenSourcePart("mieru", "Клиент протокола Mieru", listOf("enfein/mieru")),
-    OpenSourcePart("flag-icons", "Флаги стран в списке серверов", listOf("lipis/flag-icons")),
+    OpenSourcePart("libXray", "Xray-core для мобильных приложений", "MIT"),
+    OpenSourcePart("sing-box", "Клиенты протоколов TUIC, AnyTLS, ShadowTLS и SSH", "GPL-3.0-or-later"),
+    OpenSourcePart("NaiveProxy", "Клиент протокола Naive (на сетевом стеке Chromium)", "BSD-3-Clause"),
+    OpenSourcePart("mieru", "Клиент протокола Mieru", "GPL-3.0-or-later"),
+    OpenSourcePart("flag-icons", "Флаги стран в списке серверов", "MIT"),
 )
 
-/** Открытый исходный код: the app and what it runs, each with its repository (iOS OpenSource). */
+/** Открытый исходный код: the app and what it runs, each with its license (iOS OpenSource). */
 @Composable
 private fun OpenSourceSection(modifier: Modifier) {
     // Off the main thread: the first call into libXray loads it.
@@ -163,41 +163,16 @@ private fun OpenSourceSection(modifier: Modifier) {
     }
 }
 
+/** Its name, what it is and its license, as plain text: nothing here opens a link. */
 @Composable
 private fun OpenSourceRow(part: OpenSourcePart) {
-    val context = LocalContext.current
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(part.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Text(part.detail, color = Titan.palette.textSecondary, fontSize = 12.sp)
-        // Several links of one part side by side, on the next line when they don't fit.
-        FlowRow(
-            Modifier.padding(top = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            part.repos.forEach { repo -> LinkChip(repo) { context.openUrl("https://github.com/$repo") } }
-        }
-    }
-}
-
-/** A repository's link: its name and ↗ on a primary capsule. */
-@Composable
-private fun LinkChip(title: String, onClick: () -> Unit) {
-    val palette = Titan.palette
-    Row(
-        Modifier
-            .pressable(onClick = onClick, onClickLabel = "открыть на GitHub")
-            .clip(CircleShape)
-            .background(palette.primary.copy(alpha = 0.12f))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(title, color = palette.primary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Icon(Icons.AutoMirrored.Filled.OpenInNew, null, Modifier.size(11.dp), tint = palette.primary)
+        part.license?.let { Text("Лицензия $it", color = Titan.palette.textTertiary, fontSize = 12.sp) }
     }
 }
 
