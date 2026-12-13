@@ -97,11 +97,17 @@
 
         </activity>
 
-        <!-- Switch only the launcher entries. Links, notifications and widgets always open
-             MainActivity directly, and both icons keep the same long-press shortcuts. -->
+        <!-- Android finishes the Activity started through an alias when that alias is disabled.
+             Give the launcher its own short-lived task. The actual UI never uses an alias. -->
+        <activity
+            android:name=".LauncherActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
         <activity-alias
             android:name=".Launcher"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:exported="true"
             android:icon="@mipmap/ic_launcher">
             <intent-filter>
@@ -115,7 +121,7 @@
 
         <activity-alias
             android:name=".NewYearLauncher"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".LauncherActivity"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_new_year">
@@ -132,6 +138,8 @@
             android:name=".ui.newyear.SeasonReceiver"
             android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>

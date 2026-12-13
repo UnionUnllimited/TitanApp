@@ -68,9 +68,10 @@ class TitanApp : Application() {
         if (isMainProcess()) {
             registerActivityLifecycleCallbacks(foregroundWatcher)
             val scope = MainScope()
-            // First launch, boot, update, user switch and settings reset. Never from ":ping".
+            // The first refresh waits for MainActivity. Disabling an alias while it is launching
+            // can otherwise finish it before it has opened the app. Boot and updates use the receiver.
             scope.launch {
-                settings.newYearDecor.collect { SeasonReceiver.refresh(this@TitanApp) }
+                settings.newYearDecor.drop(1).collect { SeasonReceiver.refresh(this@TitanApp) }
             }
             // Home-screen widget, the Quick Settings tile and the notification while off follow
             // the VPN state, the selected server and the favourites (the order of ‹ ›); the
@@ -122,9 +123,10 @@ class TitanApp : Application() {
     private val foregroundWatcher = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityStarted(activity: Activity) {
             // The shortcut screen is invisible and closes at once: not an opening of the app.
-            if (activity is ShortcutActivity) return
+            if (activity is ShortcutActivity || activity is LauncherActivity) return
             if (recreating > 0) { recreating--; return }
             if (started++ == 0) {
+                SeasonReceiver.refresh(this@TitanApp)
                 autoConnectOnOpen()
                 // Swiped away: back with each opening of the app.
                 OffNotification.opened(this@TitanApp)
@@ -135,7 +137,7 @@ class TitanApp : Application() {
         }
 
         override fun onActivityStopped(activity: Activity) {
-            if (activity is ShortcutActivity) return
+            if (activity is ShortcutActivity || activity is LauncherActivity) return
             if (activity.isChangingConfigurations) { recreating++; return }
             started = (started - 1).coerceAtLeast(0)
             // Left: «Выключено» on top again, above what came while in the app.
