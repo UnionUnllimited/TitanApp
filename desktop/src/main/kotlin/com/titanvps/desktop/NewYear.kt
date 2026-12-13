@@ -101,8 +101,21 @@ object NewYear {
     fun decorated(enabled: Boolean, date: LocalDate): Boolean = enabled && inSeason(date)
 
     const val TITLE = "Новогоднее оформление"
-    const val SUBTITLE = "Снег и гирлянда до 14 января"
+    const val SUBTITLE = "Снег, гирлянда и значок приложения до 14 января"
 }
+
+/** Transparent mark in the UI, dark square on the taskbar and in the tray. */
+internal enum class TitanBrand(val logo: String, val icon: String) {
+    NORMAL("logo.png", "logo.png"),
+    HOLIDAY("logo-new-year.png", "icon-new-year.png");
+
+    companion object {
+        fun forDate(enabled: Boolean, date: LocalDate) =
+            if (NewYear.decorated(enabled, date)) HOLIDAY else NORMAL
+    }
+}
+
+internal val LocalTitanBrand = staticCompositionLocalOf { TitanBrand.NORMAL }
 
 /** Renders and tests: a fixed date and animation clock instead of the PC's (never set in the app). */
 internal class NewYearClock(val date: LocalDate, val seconds: () -> Double)
@@ -114,7 +127,7 @@ private val LocalFestive = staticCompositionLocalOf<String?> { null }
 
 /** Today by the PC's clock, again after midnight (the app lives in the tray for days). */
 @Composable
-private fun today(): LocalDate {
+internal fun today(): LocalDate {
     val fixed = LocalNewYearClock.current?.date
     val today by produceState(LocalDate.now()) {
         while (true) {

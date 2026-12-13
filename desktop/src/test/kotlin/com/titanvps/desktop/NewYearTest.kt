@@ -54,6 +54,26 @@ class NewYearTest {
     }
 
     @Test
+    fun brandingFollowsTheSeasonAndTheStoredSwitch() {
+        assertEquals(TitanBrand.NORMAL, TitanBrand.forDate(true, day(11, 30)))
+        assertEquals(TitanBrand.HOLIDAY, TitanBrand.forDate(true, day(12, 1)))
+        assertEquals(TitanBrand.HOLIDAY, TitanBrand.forDate(true, day(1, 14)))
+        assertEquals(TitanBrand.NORMAL, TitanBrand.forDate(true, day(1, 15)))
+        assertEquals(TitanBrand.NORMAL, TitanBrand.forDate(false, day(12, 24)))
+        for (brand in TitanBrand.entries) {
+            for (resource in listOf(brand.logo, brand.icon)) {
+                val image = javaClass.getResourceAsStream("/$resource")!!.use { javax.imageio.ImageIO.read(it) }
+                assertEquals(image.width, image.height)
+                assertTrue(image.width >= 256)
+                if (brand == TitanBrand.HOLIDAY) {
+                    val alpha = image.getRGB(0, 0) ushr 24
+                    if (resource == brand.logo) assertTrue(alpha < 8) else assertEquals(255, alpha)
+                }
+            }
+        }
+    }
+
+    @Test
     fun theSwitchIsOnByDefaultAndSaved() {
         // No state.json yet.
         assertTrue(Repository.State(null, null, "system").newYearDecor)

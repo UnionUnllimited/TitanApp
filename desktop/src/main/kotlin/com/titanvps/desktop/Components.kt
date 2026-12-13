@@ -595,7 +595,7 @@ fun GlowingLogo(size: Dp) {
                 r, alpha = 0.85f + 0.15f * breath,
             )
         }
-        Image(painterResource("logo.png"), null, Modifier.size(size))
+        Image(painterResource(LocalTitanBrand.current.logo), null, Modifier.size(size))
     }
 }
 

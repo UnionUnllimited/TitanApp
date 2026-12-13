@@ -243,14 +243,14 @@ object Updater {
      * CREATE_NO_WINDOW), showing its own "Обновляем Titan VPS…" window instead until the
      * new version is up.
      */
-    fun installAndRestart(setup: File) {
+    fun installAndRestart(setup: File, logoResource: String) {
         // Where the installer puts the app (DefaultDirName in titan.iss); else this exe.
         val installed = File(System.getenv("LOCALAPPDATA") ?: "", "Programs\\Titan VPS\\Titan VPS.exe")
         val exe = installed.takeIf { it.isFile }?.absolutePath
             ?: ProcessHandle.current().info().command().orElse(null)
         // Our logo for the window (the app's resources are gone once it quits).
         val logo = File(setup.parentFile, "titan-logo.png")
-        runCatching { Updater::class.java.getResourceAsStream("/logo.png")?.use { input -> logo.outputStream().use { input.copyTo(it) } } }
+        runCatching { Updater::class.java.getResourceAsStream("/$logoResource")?.use { input -> logo.outputStream().use { input.copyTo(it) } } }
         val script = File(setup.parentFile, "update.ps1")
         script.writeText(
             "\uFEFF" + // UTF-8 with BOM: Windows PowerShell reads Cyrillic paths right

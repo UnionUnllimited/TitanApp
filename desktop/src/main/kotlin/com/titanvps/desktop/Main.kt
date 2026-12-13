@@ -103,13 +103,20 @@ fun main(args: Array<String>) {
             exitApplication()
         }
         // The tray icon with our own menu (TrayMenu.kt); reminders come by it too.
+        val brand = TitanBrand.forDate(state.newYearDecor, today())
         val tray = remember { TitanTray(state, showWindow = { show() }, quit = quit) }
         DisposableEffect(Unit) {
-            tray.install()
+            tray.install(brand.icon)
             state.notifier = { title, text -> tray.notify(title, text) }
             // A news balloon's click opens the window on Новости.
             state.newsNotifier = { title, text -> tray.notify(title, text) { show(); state.requestNews() } }
             onDispose { tray.dispose() }
+        }
+        LaunchedEffect(brand) {
+            tray.showBrand(brand.icon)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { ShortcutBrand.refresh(brand) }.onFailure(::logCrash)
+            }
         }
         // In the tray or minimized: a new post comes as a balloon, and nothing is marked read.
         LaunchedEffect(visible, windowState.isMinimized) { state.windowShown = visible && !windowState.isMinimized }
@@ -130,7 +137,7 @@ fun main(args: Array<String>) {
             onCloseRequest = hide,
             visible = visible,
             title = "Titan VPS",
-            icon = painterResource("logo.png"),
+            icon = painterResource(brand.icon),
             state = windowState,
             // Our own title bar in the app's colours instead of the white Windows frame.
             undecorated = true,
@@ -145,7 +152,10 @@ fun main(args: Array<String>) {
                 if (visible) { window.isMinimized = false; window.toFront(); window.requestFocus() }
             }
             TitanTheme(state.theme) {
-                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                CompositionLocalProvider(
+                    LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                    LocalTitanBrand provides brand,
+                ) {
                     Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                         TitleBar(windowState, onClose = hide)
                         Box(Modifier.weight(1f)) { App(state) }
@@ -173,7 +183,7 @@ private fun FrameWindowScope.TitleBar(windowState: WindowState, onClose: () -> U
             },
         ) {
             Row(Modifier.fillMaxSize().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource("logo.png"), null, Modifier.size(18.dp))
+                Image(painterResource(LocalTitanBrand.current.logo), null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Titan VPS", fontSize = 13.sp, fontWeight = FontWeight.Medium)
             }

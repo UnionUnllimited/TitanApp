@@ -323,10 +323,10 @@ private fun Sidebar(tab: Tab, compact: Boolean, state: AppState, onTab: (Tab) ->
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (compact) {
-            Image(painterResource("logo.png"), null, Modifier.size(44.dp))
+            Image(painterResource(LocalTitanBrand.current.logo), null, Modifier.size(44.dp))
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource("logo.png"), null, Modifier.size(42.dp))
+                Image(painterResource(LocalTitanBrand.current.logo), null, Modifier.size(42.dp))
                 Spacer(Modifier.width(10.dp))
                 LogoTitle(22.sp)
             }
@@ -1997,7 +1997,7 @@ private fun AccountCard(state: AppState, sub: Subscription, openSubscription: ()
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(c.track), contentAlignment = Alignment.Center) {
-            Image(painterResource("logo.png"), null, Modifier.size(44.dp))
+            Image(painterResource(LocalTitanBrand.current.logo), null, Modifier.size(44.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -1169,7 +1169,7 @@ class AppState {
                 update = UpdateState.Installing
                 val wasOn = vpnOn
                 withContext(Dispatchers.IO) {
-                    Updater.installAndRestart(setup)
+                    Updater.installAndRestart(setup, TitanBrand.forDate(newYearDecor, java.time.LocalDate.now()).logo)
                     // Once the script runs (it waits for this app to quit): the version that opens
                     // next, the new one or this one if the install fails, connects again (as on Android).
                     reconnectAfterUpdate = wasOn

@@ -74,6 +74,7 @@ import javax.swing.SwingUtilities
  */
 class TitanTray(private val state: AppState, private val showWindow: () -> Unit, private val quit: () -> Unit) {
     private var icon: TrayIcon? = null
+    private var currentImage: String? = null
     private var menu: ComposeWindow? = null
     private var sub: ComposeWindow? = null
     /** The open submenu and the top of its row in the menu. */
@@ -90,10 +91,10 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
 
     private enum class Sub { SERVERS, MODE }
 
-    fun install() {
+    fun install(resource: String) {
         if (!SystemTray.isSupported()) return
         val tray = SystemTray.getSystemTray()
-        val ti = TrayIcon(trayImage(tray.trayIconSize.width), "Titan VPS")
+        val ti = TrayIcon(trayImage(tray.trayIconSize.width, resource), "Titan VPS")
         ti.addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 iconClickAt = System.currentTimeMillis()
@@ -117,7 +118,15 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
             balloonClick = null
             click()
         }
-        runCatching { tray.add(ti) }.onSuccess { icon = ti }
+        runCatching { tray.add(ti) }.onSuccess { icon = ti; currentImage = resource }
+    }
+
+    /** Keep the existing TrayIcon and its notification/menu handlers across season changes. */
+    fun showBrand(resource: String) {
+        val ti = icon ?: return
+        if (resource == currentImage) return
+        ti.image = trayImage(SystemTray.getSystemTray().trayIconSize.width, resource)
+        currentImage = resource
     }
 
     fun dispose() {
@@ -465,8 +474,8 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
         const val ICON_CLICK_MS = 700L
 
         /** The logo at every size the tray may need (the display's scale picks one). */
-        fun trayImage(size: Int): Image {
-            val logo = TitanTray::class.java.classLoader.getResourceAsStream("logo.png")!!.use { ImageIO.read(it) }
+        fun trayImage(size: Int, resource: String): Image {
+            val logo = TitanTray::class.java.classLoader.getResourceAsStream(resource)!!.use { ImageIO.read(it) }
             val variants = listOf(1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0).map { scale ->
                 val px = (size * scale).toInt().coerceAtLeast(1)
                 BufferedImage(px, px, BufferedImage.TYPE_INT_ARGB).apply {
