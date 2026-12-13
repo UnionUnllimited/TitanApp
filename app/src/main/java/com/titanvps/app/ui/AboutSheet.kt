@@ -42,7 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titanvps.app.BuildConfig
-import com.titanvps.app.R
+import com.titanvps.app.ui.newyear.titanLogo
 import com.titanvps.app.core.XrayCore
 import com.titanvps.app.ui.kit.PrimaryButton
 import com.titanvps.app.ui.kit.RowDivider
@@ -179,7 +179,7 @@ private fun OpenSourceRow(part: OpenSourcePart) {
 /** The 96 dp logo over a soft blue copy of itself (its shadow; the blur needs Android 12). */
 @Composable
 private fun LogoWithShadow(modifier: Modifier) {
-    val logo = painterResource(R.drawable.logo)
+    val logo = painterResource(titanLogo())
     val shadow = Titan.palette.primary.copy(alpha = 0.35f)
     Box(modifier, contentAlignment = Alignment.Center) {
         if (Build.VERSION.SDK_INT >= 31) {

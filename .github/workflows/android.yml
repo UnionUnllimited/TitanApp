@@ -142,6 +142,17 @@ jobs:
           make_latest: true
           files: out/release/*.apk
 
+      # Keep the tested, signed APKs available for a retry if the test bucket rejects a write.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Titan VPS
+          path: out/universal/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Titan VPS (arm64, armv7)
+          path: out/split/
+
       # A test build in Yandex Object Storage too (links in the job summary); no manifest, never offered.
       - name: Upload test build to Yandex Object Storage
         if: env.TITAN_TEST_BUILD == 'true' && env.TITAN_S3_READY == 'true'
@@ -171,16 +182,6 @@ jobs:
           prerelease: true
           make_latest: false
           files: out/release/*.apk
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Titan VPS
-          path: out/universal/
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Titan VPS (arm64, armv7)
-          path: out/split/
 
       # Prebuilt core + geo files for local builds in Android Studio
       # (unzip into the project root, no Go/NDK needed on your machine).

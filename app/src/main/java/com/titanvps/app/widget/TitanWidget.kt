@@ -18,6 +18,8 @@ import android.widget.RemoteViews
 import com.titanvps.app.MainActivity
 import com.titanvps.app.R
 import com.titanvps.app.TitanApp
+import com.titanvps.app.ui.newyear.NewYear
+import com.titanvps.app.ui.newyear.logoResource
 import com.titanvps.app.data.Flags
 import com.titanvps.app.data.ServerOrder
 import com.titanvps.app.vpn.VpnState
@@ -103,7 +105,10 @@ class TitanWidget : AppWidgetProvider() {
             views.setInt(R.id.widget_button, "setBackgroundResource", button)
 
             if (flag != null) views.setImageViewBitmap(R.id.widget_flag, flag)
-            else views.setImageViewResource(R.id.widget_flag, R.drawable.logo)
+            else {
+                val enabled = TitanApp.get(context).settings.newYearDecor.value
+                views.setImageViewResource(R.id.widget_flag, logoResource(NewYear.shown(java.time.LocalDate.now(), enabled)))
+            }
 
             val visibility = if (arrows) View.VISIBLE else View.GONE
             views.setViewVisibility(R.id.widget_prev, visibility)

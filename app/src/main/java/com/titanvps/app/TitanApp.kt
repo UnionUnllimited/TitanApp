@@ -17,6 +17,7 @@ import com.titanvps.app.data.NewsRepository
 import com.titanvps.app.data.ServerGroups
 import com.titanvps.app.data.SubscriptionRepository
 import com.titanvps.app.reminders.Reminders
+import com.titanvps.app.ui.newyear.SeasonReceiver
 import com.titanvps.app.vpn.OffNotification
 import com.titanvps.app.vpn.ShortcutActivity
 import com.titanvps.app.vpn.TitanVpnService
@@ -67,6 +68,10 @@ class TitanApp : Application() {
         if (isMainProcess()) {
             registerActivityLifecycleCallbacks(foregroundWatcher)
             val scope = MainScope()
+            // First launch, boot, update, user switch and settings reset. Never from ":ping".
+            scope.launch {
+                settings.newYearDecor.collect { SeasonReceiver.refresh(this@TitanApp) }
+            }
             // Home-screen widget, the Quick Settings tile and the notification while off follow
             // the VPN state, the selected server and the favourites (the order of ‹ ›); the
             // notification also «Уведомление с сервером» and the key.

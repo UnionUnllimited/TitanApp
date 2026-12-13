@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import android.graphics.Color
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,6 +29,8 @@ import com.titanvps.app.reminders.Reminders
 import com.titanvps.app.ui.MainViewModel
 import com.titanvps.app.ui.TitanScreen
 import com.titanvps.app.ui.kit.AppNav
+import com.titanvps.app.ui.newyear.LocalNewYearGreeting
+import com.titanvps.app.ui.newyear.rememberNewYearGreeting
 import com.titanvps.app.ui.theme.TitanTheme
 import com.titanvps.app.vpn.KeepAlive
 import com.titanvps.app.vpn.TitanVpnService
@@ -86,7 +89,9 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             TitanTheme(mode) {
-                TitanScreen(viewModel = viewModel, onConnect = ::connect)
+                CompositionLocalProvider(LocalNewYearGreeting provides rememberNewYearGreeting()) {
+                    TitanScreen(viewModel = viewModel, onConnect = ::connect)
+                }
             }
         }
     }

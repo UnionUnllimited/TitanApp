@@ -28,4 +28,11 @@ object NewYear {
 
     /** Главная is decorated: in season and not switched off. */
     fun shown(date: LocalDate, enabled: Boolean): Boolean = enabled && inSeason(date)
+
+    /** Next time the launcher has to change, even if the app isn't open. */
+    fun nextBoundary(date: LocalDate): LocalDate = when {
+        date.month == Month.DECEMBER -> LocalDate.of(date.year + 1, 1, LAST_DAY_OF_JANUARY + 1)
+        inSeason(date) -> LocalDate.of(date.year, 1, LAST_DAY_OF_JANUARY + 1)
+        else -> LocalDate.of(date.year, 12, 1)
+    }
 }

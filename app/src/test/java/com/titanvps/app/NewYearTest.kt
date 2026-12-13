@@ -3,6 +3,7 @@ package com.titanvps.app
 import android.content.SharedPreferences
 import com.titanvps.app.data.AppSettings
 import com.titanvps.app.ui.newyear.NewYear
+import com.titanvps.app.ui.newyear.logoResource
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +45,19 @@ class NewYearTest {
         assertFalse(NewYear.shown(day(2026, 12, 20), enabled = false))
         assertFalse(NewYear.shown(day(2026, 11, 30), enabled = true))
         assertFalse(NewYear.shown(day(2027, 1, 15), enabled = true))
+    }
+
+    @Test
+    fun logoAndLauncherFollowTheSwitchAndTheNextSeasonBoundary() {
+        val december = day(2026, 12, 1)
+        val january = day(2027, 1, 15)
+        assertEquals(december, NewYear.nextBoundary(december.minusDays(1)))
+        assertEquals(january, NewYear.nextBoundary(december))
+        assertEquals(january, NewYear.nextBoundary(january.minusDays(1)))
+        assertEquals(december.plusYears(1), NewYear.nextBoundary(january))
+        assertEquals(R.drawable.logo_new_year, logoResource(NewYear.shown(december, true)))
+        assertEquals(R.drawable.logo, logoResource(NewYear.shown(december, false)))
+        assertEquals(R.drawable.logo, logoResource(NewYear.shown(january, true)))
     }
 
     @Test

@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
-import com.titanvps.app.R
+import com.titanvps.app.ui.newyear.titanLogo
 import com.titanvps.app.ui.theme.Titan
 import com.titanvps.app.ui.theme.rememberReduceMotion
 import kotlin.math.cos
@@ -105,7 +105,7 @@ fun GlowingLogo(size: Dp, modifier: Modifier = Modifier) {
                 ),
             )
         }
-        val logo = painterResource(R.drawable.logo)
+        val logo = painterResource(titanLogo())
         // The logo's shadow: a blurred blue copy under it (blur needs Android 12).
         if (Build.VERSION.SDK_INT >= 31) {
             Image(

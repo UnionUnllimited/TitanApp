@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/new_year_sky" />
+    <!-- The foreground is 108 dp. Leave room for a round mask around the hat. -->
+    <foreground>
+        <inset android:drawable="@drawable/icon_new_year" android:inset="20dp" />
+    </foreground>
+    <monochrome>
+        <inset android:drawable="@drawable/logo_new_year" android:inset="28dp" />
+    </monochrome>
+</adaptive-icon>

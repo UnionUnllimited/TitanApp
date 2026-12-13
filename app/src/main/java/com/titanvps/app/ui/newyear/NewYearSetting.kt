@@ -31,7 +31,7 @@ internal fun NewYearToggle(checked: Boolean, onCheckedChange: (Boolean) -> Unit,
             iconColor = SnowTile,
             checked = checked,
             onCheckedChange = onCheckedChange,
-            subtitle = "Снег и гирлянда до 14 января",
+            subtitle = "Снег, гирлянда и значок приложения до 14 января",
         )
     }
 }

@@ -77,11 +77,6 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
             <!-- titanvps://import/<subscription url>  (buttons in the bot / subscription page) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -100,11 +95,47 @@
                 <data android:host="${appLinkHost}" />
             </intent-filter>
 
-            <!-- Launcher shortcuts: Включить / Выключить / Переключить. -->
+        </activity>
+
+        <!-- Switch only the launcher entries. Links, notifications and widgets always open
+             MainActivity directly, and both icons keep the same long-press shortcuts. -->
+        <activity-alias
+            android:name=".Launcher"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".NewYearLauncher"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_new_year">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <receiver
+            android:name=".ui.newyear.SeasonReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Personal cabinet: the site's limited cabinet read natively (link from the subscription). -->
         <activity

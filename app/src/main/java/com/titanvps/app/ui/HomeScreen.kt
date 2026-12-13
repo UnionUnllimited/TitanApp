@@ -56,7 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titanvps.app.BuildConfig
-import com.titanvps.app.R
+import com.titanvps.app.ui.newyear.titanLogo
 import com.titanvps.app.data.ServerGroups
 import com.titanvps.app.data.ServerGroups.Group
 import com.titanvps.app.data.ServerOrder
@@ -80,7 +80,7 @@ import com.titanvps.app.ui.newyear.GarlandRoom
 import com.titanvps.app.ui.newyear.NewYearBackdrop
 import com.titanvps.app.ui.newyear.NewYearGreeting
 import com.titanvps.app.ui.newyear.SnowClearings
-import com.titanvps.app.ui.newyear.rememberNewYearGreeting
+import com.titanvps.app.ui.newyear.LocalNewYearGreeting
 import com.titanvps.app.ui.newyear.snowClear
 import com.titanvps.app.ui.newyear.snowClearings
 import com.titanvps.app.ui.theme.Titan
@@ -119,7 +119,7 @@ internal fun HomeScreen(
     val mobileNet by viewModel.onMobile.collectAsState()
     val techMode by viewModel.techMode.collectAsState()
     // «Новогоднее оформление» (ui/newyear): its greeting while on; the snow, the garland and the knob's snow with it.
-    val greeting = rememberNewYearGreeting()
+    val greeting = LocalNewYearGreeting.current
     val clearings = remember { SnowClearings() }
     // Bypass servers: mobile internet only, any network in Технический режим.
     val wifiLocked = !(mobileNet || techMode)
@@ -338,7 +338,7 @@ private fun HomeHeader(busy: Boolean, greeting: String?, onSupport: () -> Unit, 
     Row(modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         SquareIconButton(Icons.Filled.Headphones, "Поддержка", onSupport)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Image(painterResource(R.drawable.logo), null, Modifier.size(40.dp).snowClear())
+            Image(painterResource(titanLogo()), null, Modifier.size(40.dp).snowClear())
             Spacer(Modifier.width(8.dp))
             Column(Modifier.snowClear()) {
                 Text("Titan VPS", fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 1)

@@ -67,7 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titanvps.app.BuildConfig
-import com.titanvps.app.R
+import com.titanvps.app.ui.newyear.titanLogo
 import com.titanvps.app.data.AccountApi
 import com.titanvps.app.data.Flags
 import com.titanvps.app.data.Fmt
@@ -421,7 +421,7 @@ private fun AccountCard(sub: Subscription, account: AccountApi.Info?, onClick: (
                 Modifier.size(60.dp).clip(RoundedCornerShape(16.dp)).background(palette.track).padding(8.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Image(painterResource(R.drawable.logo), null, Modifier.size(44.dp))
+                Image(painterResource(titanLogo()), null, Modifier.size(44.dp))
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Titan VPS", fontSize = 19.sp, fontWeight = FontWeight.Bold)
