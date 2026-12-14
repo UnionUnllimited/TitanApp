@@ -154,10 +154,7 @@ object TechMode {
         }.getOrElse(::errorText)
     }
 
-    /**
-     * External IP and country from Cloudflare's trace: the country an address database gives
-     * it (how sites see it), not the server's own that Проверить соединение shows.
-     */
+    /** Independent Cloudflare diagnostic. The home screen uses BrowserLeaks. */
     fun externalIp(proxyPort: Int): String {
         var error = ""
         for (url in TRACE) {
