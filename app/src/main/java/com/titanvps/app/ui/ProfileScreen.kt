@@ -440,7 +440,7 @@ private fun AccountCard(sub: Subscription, account: AccountApi.Info?, onClick: (
                 }
                 account?.takeIf { it.devicesEnabled }?.let { acc ->
                     Text(
-                        "Устройства: ${acc.devices.size}" + if (acc.deviceLimit > 0) " из ${acc.deviceLimit}" else "",
+                        "Устройства: ${acc.deviceCount}" + if (acc.deviceLimit > 0) " из ${acc.deviceLimit}" else "",
                         color = palette.textSecondary,
                         fontSize = 13.sp,
                     )

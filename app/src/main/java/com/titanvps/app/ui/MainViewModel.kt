@@ -8,6 +8,9 @@ import com.titanvps.app.BuildConfig
 import com.titanvps.app.TitanApp
 import com.titanvps.app.core.ConnectionCheck
 import com.titanvps.app.core.PingClient
+import com.titanvps.app.data.AccountApi
+import com.titanvps.app.data.DeviceHelp
+import com.titanvps.app.data.DeviceIssue
 import com.titanvps.app.data.ServerGroups
 import com.titanvps.app.data.SubscriptionRepository
 import com.titanvps.app.ui.kit.ToastKind
@@ -136,7 +139,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var autoWarm: Pair<VpnState.Connected, Long>? = null
 
     /** Account status and devices from the bot (null until loaded or if unavailable). */
-    private val _account = MutableStateFlow<com.titanvps.app.data.AccountApi.Info?>(null)
+    private val _account = MutableStateFlow<AccountApi.Info?>(null)
     val account = _account.asStateFlow()
     private val _accountLoading = MutableStateFlow(false)
     val accountLoading = _accountLoading.asStateFlow()
@@ -191,16 +194,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var accountUrl: String? = null
+
     fun loadAccount() {
         val url = subscription.value?.url ?: return
+        if (url != accountUrl) {
+            accountJob?.cancel()
+            accountUrl = url
+            _account.value = null
+            _accountLoading.value = false
+        }
         if (_accountLoading.value) return
         accountJob = viewModelScope.launch {
             _accountLoading.value = true
-            runCatching { com.titanvps.app.data.AccountApi.fetch(url) }
-                // Not for another key: signed out (or a new key) while it loaded.
-                .onSuccess { if (subscription.value?.url == url) _account.value = it }
-                .onFailure { android.util.Log.w("Titan", "account info: $it") }
-            _accountLoading.value = false
+            try {
+                val result = AccountApi.fetch(url)
+                if (subscription.value?.url == url) _account.value = result
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (subscription.value?.url == url) _account.value = null
+            } finally {
+                if (accountUrl == url && accountJob?.isCancelled != true) _accountLoading.value = false
+            }
         }
     }
 
@@ -219,9 +235,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var signOuts = 0
 
-    fun activate(link: String) = launchBusy {
+    private val _deviceHelp = MutableStateFlow<DeviceHelp?>(null)
+    val deviceHelp = _deviceHelp.asStateFlow()
+
+    fun dismissDeviceHelp() { _deviceHelp.value = null }
+
+    /** Preview the submitted key without activating it or mixing its devices into another account. */
+    fun showDeviceHelp(link: String?, issue: DeviceIssue? = null, refresh: Boolean = false) {
+        val url = link?.let(repo::subscriptionUrl)
+        _deviceHelp.value = DeviceHelp(
+            issue = issue,
+            lookup = if (url == null) null else ({ AccountApi.fetch(url) }),
+            retry = when {
+                url == null -> null
+                refresh -> ({ refreshByHand() })
+                else -> ({ activate(url) })
+            },
+        )
+    }
+
+    fun activate(link: String) = launchBusy(activation = link) {
+        dismissDeviceHelp()
         val first = repo.subscription.value == null
         repo.activate(link)
+        dismissDeviceHelp()
         loadAccount()
         _message.value = "Подписка подключена"
         if (first || vpnState.value !is VpnState.Connected) _connectRequests.send(Unit)
@@ -234,6 +271,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Обновить подписку (the header button, pull to refresh): says how it went in a toast. */
     fun refreshByHand() {
         if (_busy.value) return
+        dismissDeviceHelp()
         _busy.value = true
         val gen = signOuts
         viewModelScope.launch {
@@ -249,7 +287,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (gen != signOuts) return@launch
                 // Only our own, human-readable messages reach the user.
                 val reason = (e as? SubscriptionRepository.SubscriptionException)?.message ?: "сервер не ответил"
-                Toasts.show("Не удалось обновить подписку: " + reason.replaceFirstChar { it.lowercase() }, ToastKind.WARNING)
+                val issue = DeviceIssue.from(reason)
+                if (issue != null) showDeviceHelp(subscription.value?.url, issue, refresh = true)
+                else Toasts.show("Не удалось обновить подписку: " + reason.replaceFirstChar { it.lowercase() }, ToastKind.WARNING)
             } finally {
                 if (gen == signOuts) _busy.value = false
             }
@@ -271,7 +311,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openCabinet(tab: Int = CabinetActivity.TAB_SUBSCRIPTION) = viewModelScope.launch {
         val page = subscription.value?.info?.webPageUrl
         if (page != null) {
-            val devices = _account.value?.let { it.devices.size to it.deviceLimit }
+            val devices = _account.value?.usage?.let { it.count to it.limit }
             CabinetActivity.open(getApplication<Application>(), page, devices, tab)
         }
         else _openUrl.send(BuildConfig.TELEGRAM_URL)
@@ -306,6 +346,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // A refresh or a key still loading ends unheard; the key field is usable at once.
         signOuts++
         _busy.value = false
+        dismissDeviceHelp()
+        accountUrl = null
         accountJob?.cancel()
         _accountLoading.value = false
         _pings.value = emptyMap()
@@ -500,7 +542,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (vpnState.value is VpnState.Connected) TitanVpnService.start(getApplication<Application>())
     }
 
-    private fun launchBusy(silent: Boolean = false, block: suspend () -> Unit) {
+    private fun launchBusy(silent: Boolean = false, activation: String? = null, block: suspend () -> Unit) {
         val gen = signOuts
         viewModelScope.launch {
             _busy.value = true
@@ -509,8 +551,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 android.util.Log.w("Titan", "request failed", e)
                 // Only our own, human-readable messages reach the user (not after a sign-out).
-                if (!silent && gen == signOuts) _message.value = (e as? com.titanvps.app.data.SubscriptionRepository.SubscriptionException)?.message
-                    ?: "Что-то пошло не так. Попробуйте ещё раз"
+                if (!silent && gen == signOuts) {
+                    val reason = (e as? SubscriptionRepository.SubscriptionException)?.message
+                    val issue = DeviceIssue.from(reason)
+                    if (issue != null) showDeviceHelp(activation ?: subscription.value?.url, issue, refresh = activation == null)
+                    else _message.value = reason ?: "Что-то пошло не так. Попробуйте ещё раз"
+                }
             } finally {
                 if (gen == signOuts) _busy.value = false
             }

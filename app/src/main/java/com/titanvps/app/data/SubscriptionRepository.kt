@@ -57,13 +57,14 @@ class SubscriptionRepository(private val context: Context) {
 
     /** Activates the app with a pasted key or a titanvps:// / App Link. */
     suspend fun activate(link: String): Subscription {
-        val url = deepLinks.extractSubscriptionUrl(link)
-            ?: linkFinder.find(link)
-            ?: throw SubscriptionException("Это не ключ Titan VPS")
+        val url = subscriptionUrl(link) ?: throw SubscriptionException("Это не ключ Titan VPS")
         // A fetch of the old key still under way doesn't overwrite this one (as iOS).
         val gen = synchronized(saving) { ++generation }
         return fetch(url, gen) ?: throw SubscriptionException("Вы вышли из аккаунта")
     }
+
+    fun subscriptionUrl(link: String): String? =
+        (deepLinks.extractSubscriptionUrl(link) ?: linkFinder.find(link))?.takeIf { deepLinks.isAllowed(it) }
 
     /** The current key's subscription again; null without a key or if it was signed out meanwhile. */
     suspend fun refresh(): Subscription? {
@@ -136,10 +137,15 @@ class SubscriptionRepository(private val context: Context) {
         for (ua in USER_AGENTS) for (candidate in listOf(url) + alternates(url)) {
             try {
                 val result = download(candidate, ua)
-                if (ua != USER_AGENTS.last() && !XrayConfigs.isXrayJson(result.second)) continue
+                if (ua != USER_AGENTS.last() && !XrayConfigs.isXrayJson(result.second)) {
+                    if (DeviceIssue.from(SubscriptionErrors.unusable(result.first, result.second)) == DeviceIssue.LIMIT) {
+                        throw SubscriptionException(DeviceIssue.LIMIT_REPLY)
+                    }
+                    continue
+                }
                 return result
             } catch (e: SubscriptionException) {
-                if (firstError == null) firstError = e
+                if (firstError == null || DeviceIssue.from(e.message) == DeviceIssue.LIMIT) firstError = e
             }
         }
         throw firstError ?: SubscriptionException("Сервер подписки временно недоступен. Попробуйте позже")
@@ -169,16 +175,19 @@ class SubscriptionRepository(private val context: Context) {
                 if (!deepLinks.isAllowed(resp.request.url.toString())) {
                     throw SubscriptionException("Недопустимый адрес подписки")
                 }
+                val info = SubscriptionHeaders.parse { resp.header(it) }
                 when {
+                    !resp.isSuccessful && DeviceIssue.from(info.announce) == DeviceIssue.LIMIT ->
+                        throw SubscriptionException(DeviceIssue.LIMIT_REPLY)
                     resp.code == 404 || resp.code == 403 ->
                         throw SubscriptionException("Подписка не найдена или отключена")
                     !resp.isSuccessful ->
                         throw SubscriptionException("Сервер подписки временно недоступен. Попробуйте позже")
                 }
-                SubscriptionHeaders.parse { resp.header(it) } to resp.body.string()
+                info to resp.body.string()
             }
         } catch (e: IOException) {
-            android.util.Log.w("Titan", "subscription download failed: $url", e)
+            android.util.Log.w("Titan", "subscription download failed: ${e.javaClass.simpleName}")
             throw SubscriptionException("Нет соединения с сервером подписки. Проверьте интернет")
         }
     }

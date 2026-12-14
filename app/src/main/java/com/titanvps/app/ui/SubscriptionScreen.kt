@@ -213,23 +213,24 @@ internal fun SubscriptionScreen(viewModel: MainViewModel, sub: Subscription, scr
                     )
                     SecondaryButton("Личный кабинет", { viewModel.openCabinet() }, icon = Icons.Filled.AccountCircle)
 
-                    account?.takeIf { it.devicesEnabled }?.let { acc ->
-                        TitanCard {
-                            SettingsRow(
-                                "Подключённые устройства",
-                                Icons.Filled.Smartphone,
-                                palette.primary,
-                                onClick = onOpenDevices,
-                                trailing = {
-                                    Text(
-                                        "${acc.devices.size}" + if (acc.deviceLimit > 0) " из ${acc.deviceLimit}" else "",
-                                        color = palette.textSecondary,
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                },
-                            )
-                        }
+                    val usage = account?.usage
+                    TitanCard {
+                        SettingsRow(
+                            "Подключённые устройства",
+                            Icons.Filled.Smartphone,
+                            palette.primary,
+                            onClick = onOpenDevices,
+                            subtitle = if (usage?.full == true) "Все места заняты · Как освободить место"
+                                else com.titanvps.app.data.DeviceHelp.MANAGE,
+                            trailing = {
+                                if (usage != null) Text(
+                                    usage.label,
+                                    color = if (usage.full) palette.orange else palette.textSecondary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            },
+                        )
                     }
 
                     TitanCard(contentPadding = PaddingValues(16.dp)) {

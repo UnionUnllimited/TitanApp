@@ -162,6 +162,8 @@ fun TitanScreen(viewModel: MainViewModel, onConnect: () -> Unit) {
         }
         // Update flow (from settings or the "new version" notification), on any tab.
         UpdateDialog(viewModel)
+        val deviceHelp by viewModel.deviceHelp.collectAsState()
+        deviceHelp?.let { DeviceHelpDialog(it, viewModel::dismissDeviceHelp) }
         if (sub == null) {
             WelcomeScreen(viewModel, busy)
             return@Crossfade

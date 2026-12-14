@@ -10,18 +10,16 @@ object SubscriptionErrors {
 
     fun unusable(info: SubscriptionInfo, body: String): String = when {
         !info.announce.isNullOrBlank() -> info.announce.trim()
-        body.isBlank() -> "Сервер подписки не прислал ни одного сервера. Возможно, превышен лимит устройств или подписка неактивна — напишите в поддержку"
+        body.isBlank() -> DeviceIssue.EMPTY_REPLY
+        body.length <= 512 && DeviceIssue.from(body) == DeviceIssue.LIMIT -> DeviceIssue.LIMIT_REPLY
         else -> "Не удалось разобрать подписку. Напишите в поддержку"
     }
 
     /** The stub's text when every entry is one (no real server came). */
     fun stub(names: List<String>): String? {
         if (names.isEmpty()) return null
-        val stubs = names.filter { n -> STUBS.any { it in n.lowercase() } }
-        if (stubs.size != names.size) return null
-        val text = stubs.first().trim()
-        return if ("не поддерживается" in text.lowercase())
-            "$text. Чаще всего это значит, что превышен лимит устройств — удалите старое устройство или напишите в поддержку"
-        else text
+        if (!names.all { n -> STUBS.any { it in n.lowercase() } || DeviceIssue.from(n) == DeviceIssue.LIMIT }) return null
+        // The instruction or unsupported-app row may precede the actual limit notice.
+        return (names.firstOrNull { DeviceIssue.from(it) == DeviceIssue.LIMIT } ?: names.first()).trim()
     }
 }

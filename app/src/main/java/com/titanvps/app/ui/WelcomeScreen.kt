@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -71,10 +72,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.titanvps.app.BuildConfig
 import com.titanvps.app.TitanApp
+import com.titanvps.app.data.DeviceHelp
 import com.titanvps.app.ui.kit.AuroraBackground
 import com.titanvps.app.ui.kit.GlowingLogo
 import com.titanvps.app.ui.kit.PrimaryButton
 import com.titanvps.app.ui.kit.SecondaryButton
+import com.titanvps.app.ui.kit.SettingsRow
 import com.titanvps.app.ui.kit.pressable
 import com.titanvps.app.ui.kit.rememberHaptics
 import com.titanvps.app.ui.theme.AccentGradient
@@ -157,6 +160,11 @@ internal fun WelcomeScreen(viewModel: MainViewModel, busy: Boolean) {
                         clipboard.getText()?.text?.trim()?.let { key = it }
                     },
                     onConnect = connect,
+                    onDevices = {
+                        keyboard?.hide()
+                        focusManager.clearFocus()
+                        viewModel.showDeviceHelp(link)
+                    },
                     modifier = Modifier.rise(progress, 24.dp),
                 )
                 Steps(onOpenBot = { context.openUrl(BuildConfig.TELEGRAM_URL) }, modifier = Modifier.rise(progress, 32.dp))
@@ -204,6 +212,7 @@ private fun KeyCard(
     busy: Boolean,
     onPaste: () -> Unit,
     onConnect: () -> Unit,
+    onDevices: () -> Unit,
     modifier: Modifier,
 ) {
     val palette = Titan.palette
@@ -308,6 +317,11 @@ private fun KeyCard(
             enabled = key.isNotBlank() && !busy,
             busy = busy,
             busyText = "Проверяем ключ…",
+        )
+        SettingsRow(
+            "Лимит устройств", Icons.Filled.Devices, palette.primary,
+            onClick = if (busy) null else onDevices,
+            subtitle = DeviceHelp.MANAGE,
         )
     }
 }

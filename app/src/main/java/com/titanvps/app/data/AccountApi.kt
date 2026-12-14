@@ -36,13 +36,17 @@ object AccountApi {
         val devices: List<Device>,
         val deviceLimit: Int,
         val devicesEnabled: Boolean,
-    )
+        val deviceCount: Int = devices.size,
+    ) {
+        val usage: DeviceUsage? get() = if (devicesEnabled) DeviceUsage(deviceCount, deviceLimit) else null
+    }
 
     /** "…/sub/<uuid>" or "…/<uuid>" → uuid. */
     fun uuidOf(subscriptionUrl: String): String? =
         Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
             .findAll(subscriptionUrl).lastOrNull()?.value
-            ?: subscriptionUrl.trimEnd('/').substringAfterLast('/').takeIf { it.length >= 8 }
+            ?: runCatching { java.net.URI(subscriptionUrl).rawPath }.getOrNull()
+                ?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{8,128}")) }
 
     suspend fun fetch(subscriptionUrl: String): Info? = withContext(Dispatchers.IO) {
         val uuid = uuidOf(subscriptionUrl) ?: return@withContext null
@@ -97,7 +101,8 @@ object AccountApi {
         return Info(
             status = o.optString("userStatus", "ACTIVE"),
             devices = devices,
-            deviceLimit = devicesObj?.optInt("limit") ?: o.optJSONObject("subscription")?.optInt("limitIp") ?: 0,
+            deviceLimit = DeviceUsage.limitOf(o),
+            deviceCount = DeviceUsage.countOf(devicesObj, devices.size),
             devicesEnabled = devicesObj?.optBoolean("enabled", false) ?: false,
         )
     }
