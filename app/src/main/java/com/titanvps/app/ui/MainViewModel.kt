@@ -189,7 +189,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
             _connectionCheck.value = result
             // The minute is taken by a check whose samples went (a number or not), not by a
-            // cancelled or failed one, nor by one where only Cloudflare answered.
+            // cancelled or failed one, nor by one where only BrowserLeaks answered.
             if (auto && result is ConnectionCheck.State.Ok && result.sampled) autoWarm = connection to now
         }
     }

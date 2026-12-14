@@ -39,7 +39,7 @@ object ConnectionCheck {
         data object Checking : State
         /**
          * [ms]: the warm latency, null when it couldn't be measured (shown without a number).
-         * [country]: ISO code of the exit (Cloudflare's loc=), upper case.
+         * [country]: ISO code of the exit (BrowserLeaks), upper case.
          * [sampled]: the latency samples went (a number or not).
          */
         data class Ok(val ms: Long?, val ip: String?, val country: String?, val sampled: Boolean = false) : State
@@ -72,7 +72,7 @@ object ConnectionCheck {
     val checking: Boolean get() = checks.get() > 0
 
     /**
-     * One check: Google's generate_204 (it works, then its latency), Cloudflare's trace for
+     * One check: Google's generate_204 (it works, then its latency), BrowserLeaks for
      * the exit address. [warm] false: the latency isn't measured (null). [lastTry] false: a
      * failure is tried again, so it doesn't clear the notification's latency yet.
      */
@@ -97,15 +97,15 @@ object ConnectionCheck {
         val client = client(lp, opened)
         try {
             return coroutineScope {
-                val exit = async { runCatching { trace(client) } }
+                val exit = async { runCatching { ExitCountry.fetch(client, UserAgent.titan) } }
                 val head = runCatching { head(client) }
-                val trace = exit.await().getOrNull()
+                val report = exit.await().getOrNull()
                 val result: State = when {
-                    // Sampled once the trace is done: nothing else of ours on the line.
-                    head.isSuccess -> State.Ok(if (warm) latency(client, opened) else null, trace?.ip, trace?.country, sampled = warm)
-                    // Google didn't answer but Cloudflare did: the VPN carries traffic (the
+                    // Sampled once the report is done: nothing else of ours on the line.
+                    head.isSuccess -> State.Ok(if (warm) latency(client, opened) else null, report?.ip, report?.country, sampled = warm)
+                    // Google didn't answer but BrowserLeaks did: the VPN carries traffic (the
                     // panel's routing may send Google another way), so it isn't "no answer".
-                    trace != null && trace.ip != null -> State.Ok(null, trace.ip, trace.country)
+                    report != null -> State.Ok(null, report.ip, report.country)
                     else -> State.Failed(head.exceptionOrNull()?.let { e -> (e as? BadStatus)?.message ?: PingReasons.short(e) })
                 }
                 result
@@ -117,7 +117,7 @@ object ConnectionCheck {
 
     /**
      * The notification's latency follows the check ([LiveLatency]): its number, or none after a
-     * failure or a measurement without one (only Cloudflare answered, no warm answer); a check
+     * failure or a measurement without one (only BrowserLeaks answered, no warm answer); a check
      * that didn't measure ([warm] false: a reconnect's within the minute) leaves it. Only while
      * the VPN is still up as when it began ([on]): else it measured a switch.
      */
@@ -133,7 +133,7 @@ object ConnectionCheck {
      * The VPN notification's own latency on [on] (TitanVpnService, at most once a minute while
      * the screen is on): a new connection through the tunnel, its first request (the proxy's
      * handshake, DNS, Google's TLS: a few KB) within [PROBE_OPEN_MS] and not timed, then the
-     * samples as a check takes them (a few hundred bytes each); no Cloudflare. Recorded in
+     * samples as a check takes them (a few hundred bytes each); no BrowserLeaks. Recorded in
      * [LiveLatency], none when it couldn't be measured, unless a check began meanwhile (its
      * result is the newer one) or the VPN is no longer up on [on].
      */
@@ -174,24 +174,6 @@ object ConnectionCheck {
         client.connectionPool.evictAll()
         client.dispatcher.executorService.shutdown()
     }
-
-    /** ip= and loc= of a Cloudflare trace (one key=value a line); loc upper case. */
-    fun parseTrace(body: String): Pair<String?, String?> {
-        var ip: String? = null
-        var loc: String? = null
-        for (line in body.lineSequence()) {
-            val i = line.indexOf('=')
-            if (i <= 0) continue
-            val value = line.substring(i + 1).trim().ifEmpty { null } ?: continue
-            when (line.substring(0, i).trim()) {
-                "ip" -> ip = value
-                "loc" -> loc = value.uppercase()
-            }
-        }
-        return ip to loc
-    }
-
-    private class Trace(val ip: String?, val country: String?)
 
     private class BadStatus(code: Int) : IOException("ответ HTTP $code")
 
@@ -265,15 +247,6 @@ object ConnectionCheck {
         }
     }
 
-    private fun trace(client: OkHttpClient): Trace {
-        val request = Request.Builder().url(TRACE_URL).header("User-Agent", UserAgent.titan).build()
-        client.newCall(request).execute().use { r ->
-            if (!r.isSuccessful) throw BadStatus(r.code)
-            val (ip, loc) = parseTrace(r.body.string())
-            return Trace(ip, loc)
-        }
-    }
-
     /** Under it: green. */
     const val FAST_MS = 120L
     /** From it: a word, not the number. */
@@ -288,5 +261,4 @@ object ConnectionCheck {
 
     /** Google's: routed through the server by the panel (Russian sites go direct). */
     private const val PROBE_URL = "https://www.gstatic.com/generate_204"
-    private const val TRACE_URL = "https://1.1.1.1/cdn-cgi/trace"
 }
