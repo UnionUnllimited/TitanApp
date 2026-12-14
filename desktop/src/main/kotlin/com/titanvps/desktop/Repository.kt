@@ -29,7 +29,7 @@ object Repository {
                 val servers = SubscriptionErrors.servers(info, body, last = ua == Config.USER_AGENTS.last()) ?: continue
                 return Subscription(url, info, servers, System.currentTimeMillis())
             } catch (e: Exception) {
-                if (firstError == null) firstError = e
+                if (firstError == null || (e is SubscriptionException && DeviceIssue.from(e.message) == DeviceIssue.LIMIT)) firstError = e
             }
         }
         throw (firstError as? SubscriptionException) ?: SubscriptionException("Сервер подписки временно недоступен. Попробуйте позже")
@@ -47,11 +47,14 @@ object Repository {
         return try {
             http.newCall(request).execute().use { resp ->
                 if (!Links.isAllowed(resp.request.url.toString())) throw SubscriptionException("Недопустимый адрес подписки")
+                val info = SubscriptionHeaders.parse { resp.header(it) }
                 when {
-                    resp.code == 404 -> throw SubscriptionException("Подписка не найдена или отключена")
+                    !resp.isSuccessful && DeviceIssue.from(info.announce) == DeviceIssue.LIMIT ->
+                        throw SubscriptionException(DeviceIssue.LIMIT_REPLY)
+                    resp.code == 404 || resp.code == 403 -> throw SubscriptionException("Подписка не найдена или отключена")
                     !resp.isSuccessful -> throw SubscriptionException("Сервер подписки временно недоступен. Попробуйте позже")
                 }
-                SubscriptionHeaders.parse { resp.header(it) } to resp.body.string()
+                info to resp.body.string()
             }
         } catch (e: IOException) {
             throw SubscriptionException("Нет соединения с сервером подписки. Проверьте интернет")

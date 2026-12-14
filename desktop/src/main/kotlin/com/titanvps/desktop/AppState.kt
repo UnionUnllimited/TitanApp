@@ -279,6 +279,7 @@ class AppState {
 
     /** Adds the key and connects right away (same as Android and iPhone); on another key while on, reconnects. */
     fun activate(text: String) {
+        dismissDeviceHelp()
         val url = Links.find(text.trim()) ?: run { showToast("Это не ключ Titan VPS", Toast.Kind.WARNING); return }
         val previous = subscription?.url
         // The old key's Пинг ends: its results wouldn't land any more ([ping]), nor clear its spinners.
@@ -341,6 +342,8 @@ class AppState {
                 val sub = withContext(Dispatchers.IO) { Repository.fetch(url) }
                 // Выйти or another key while it downloaded: the old key isn't brought back.
                 if (gen != keyGen) return@launch
+                if (subscription?.url != sub.url) account = null
+                if (!silent) dismissDeviceHelp()
                 subscription = sub
                 if (sub.servers.none { it.id == selectedId }) selectedId = sub.servers.first().id
                 withContext(Dispatchers.IO) { persist() }
@@ -352,8 +355,10 @@ class AppState {
             } catch (e: Exception) {
                 if (gen != keyGen) return@launch
                 if (!silent) {
-                    val why = e.message ?: "сервер не ответил"
-                    showToast(if (subscription == null) why else "Не удалось обновить подписку: $why", Toast.Kind.WARNING)
+                    val why = (e as? SubscriptionException)?.message ?: "сервер не ответил"
+                    val issue = DeviceIssue.from(why)
+                    if (issue != null) showDeviceHelp(url, issue, refreshing = !supersede)
+                    else showToast(if (subscription == null) why else "Не удалось обновить подписку: $why", Toast.Kind.WARNING)
                 }
                 onFail?.invoke()
             } finally {
@@ -689,6 +694,28 @@ class AppState {
     /** Local HTTP inbound of the running core, 0 when off (Технический режим checks through it). */
     val localProxyPort: Int get() = if (vpn is VpnState.Connected) proxyPort else 0
 
+    var deviceHelp by mutableStateOf<DeviceHelp?>(null)
+        private set
+
+    fun dismissDeviceHelp() { deviceHelp = null }
+
+    /** The preview uses the same validated host as activation. It never writes to the saved account. */
+    fun showDeviceHelp(text: String, issue: DeviceIssue? = null, refreshing: Boolean = false) {
+        val url = Links.find(text)
+        deviceHelp = DeviceHelp(
+            issue = issue,
+            lookup = if (url == null) null else ({
+                val port = proxyPort
+                withContext(Dispatchers.IO) { Account.fetch(url, port) }
+            }),
+            retry = when {
+                url == null -> null
+                refreshing -> ({ refresh() })
+                else -> ({ activate(url) })
+            },
+        )
+    }
+
     /** The key [accountLoading] is for: a new key's account doesn't wait for the old one's. */
     private var accountGen = -1
 
@@ -702,6 +729,7 @@ class AppState {
             runCatching { withContext(Dispatchers.IO) { Account.fetch(url, proxyPort) } }
                 // Выйти or another key meanwhile: not the old key's account.
                 .onSuccess { if (gen == keyGen) account = it }
+                .onFailure { if (gen == keyGen) account = null }
             if (accountGen == gen) accountLoading = false
         }
     }
@@ -1300,6 +1328,7 @@ class AppState {
         stopPing()
         // A subscription or account fetch under way doesn't sign the old key back in.
         keyGen++
+        dismissDeviceHelp()
         busy = false
         accountLoading = false
         disconnect()

@@ -83,7 +83,7 @@ fun NewsPage(state: AppState, sub: Subscription, onOpenTab: (NewsAction.Tab) -> 
     LaunchedEffect(inFront, state.news.items, state.news.seenAt) { if (inFront) state.markNewsSeen() }
     val cabinetLink = sub.info.webPageUrl
     if (showCabinet && cabinetLink != null) {
-        CabinetPage(cabinetLink, state.account?.let { it.devices.size to it.deviceLimit }) { showCabinet = false }
+        CabinetPage(cabinetLink, state.account?.usage?.let { it.count to it.limit }) { showCabinet = false }
         return
     }
 

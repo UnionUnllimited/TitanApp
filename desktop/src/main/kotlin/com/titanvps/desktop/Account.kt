@@ -19,10 +19,21 @@ import java.util.concurrent.TimeUnit
  */
 object Account {
     data class Device(val os: String, val osVersion: String, val model: String, val app: String, val lastSeen: String)
-    data class Info(val status: String, val devices: List<Device>, val deviceLimit: Int, val devicesEnabled: Boolean)
+    data class Info(
+        val status: String,
+        val devices: List<Device>,
+        val deviceLimit: Int,
+        val devicesEnabled: Boolean,
+        val deviceCount: Int = devices.size,
+    ) {
+        val usage: DeviceUsage? get() = if (devicesEnabled) DeviceUsage(deviceCount, deviceLimit) else null
+    }
 
     fun uuidOf(url: String): String? =
-        Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}").findAll(url).lastOrNull()?.value
+        Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+            .findAll(url).lastOrNull()?.value
+            ?: runCatching { java.net.URI(url).rawPath }.getOrNull()
+                ?.trimEnd('/')?.substringAfterLast('/')?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{8,128}")) }
 
     /** [proxyPort]: our local HTTP inbound when connected (0 = direct only). */
     fun fetch(subscriptionUrl: String, proxyPort: Int): Info? {
@@ -59,7 +70,8 @@ object Account {
         return Info(
             status = o.optString("userStatus", "ACTIVE"),
             devices = devices,
-            deviceLimit = d?.optInt("limit") ?: 0,
+            deviceLimit = DeviceUsage.limitOf(o),
+            deviceCount = DeviceUsage.countOf(d, devices.size),
             devicesEnabled = d?.optBoolean("enabled", false) ?: false,
         )
     }

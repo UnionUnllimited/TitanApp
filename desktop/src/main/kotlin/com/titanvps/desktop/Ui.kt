@@ -232,6 +232,7 @@ fun App(state: AppState) {
             ToastHost(state.toast, state::dismissToast, Modifier.align(Alignment.TopCenter))
             if (state.updateDialog) UpdateDialog(state)
             if (state.needAdmin) AdminDialog(state)
+            state.deviceHelp?.let { DeviceHelpDialog(it, state::dismissDeviceHelp) }
         }
     }
 }
@@ -482,6 +483,11 @@ private fun Welcome(state: AppState) {
                     PrimaryButton(
                         "Подключить", ::connect, icon = Icons.Default.VerifiedUser,
                         enabled = key.isNotBlank() && !state.busy, busy = state.busy, busyText = "Проверяем ключ…", height = 54.dp,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SettingsRow(
+                        Icons.Default.Devices, Brand, "Лимит устройств", DeviceHelp.MANAGE,
+                        chevron = true, onClick = if (state.busy) null else ({ state.showDeviceHelp(key) }),
                     )
                 }
                 Spacer(Modifier.height(22.dp))
@@ -1130,7 +1136,7 @@ private fun InfoChips(state: AppState, sub: Subscription, openSubscription: () -
         state.account?.takeIf { it.devicesEnabled }?.let { acc ->
             InfoChip(
                 Icons.Default.Devices, "Устройства",
-                if (acc.deviceLimit > 0) "${acc.devices.size} из ${acc.deviceLimit}" else "${acc.devices.size}",
+                if (acc.deviceLimit > 0) "${acc.deviceCount} из ${acc.deviceLimit}" else "${acc.deviceCount}",
                 onClick = openSubscription,
             )
         }
@@ -1696,7 +1702,7 @@ private fun SubscriptionPage(state: AppState, sub: Subscription) {
     LaunchedEffect(Unit) { state.loadAccount() }
     val cabinetLink = info.webPageUrl
     if (showCabinet && cabinetLink != null) {
-        CabinetPage(cabinetLink, state.account?.let { it.devices.size to it.deviceLimit }) { showCabinet = false }
+        CabinetPage(cabinetLink, state.account?.usage?.let { it.count to it.limit }) { showCabinet = false }
         return
     }
     val now = System.currentTimeMillis() / 1000
@@ -1742,12 +1748,15 @@ private fun SubscriptionPage(state: AppState, sub: Subscription) {
             { if (cabinetLink != null) showCabinet = true else uri.openUri(state.openCabinetUrl()) },
             icon = Icons.Default.AccountCircle,
         )
-        state.account?.takeIf { it.devicesEnabled }?.let { acc ->
-            Spacer(Modifier.height(12.dp))
-            TitanCard {
-                SettingsRow(Icons.Default.Devices, Brand, "Подключённые устройства", chevron = true, onClick = { showDevices = true }) {
-                    Text("${acc.devices.size}" + if (acc.deviceLimit > 0) " из ${acc.deviceLimit}" else "", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = c.secondary)
-                }
+        val usage = state.account?.usage
+        Spacer(Modifier.height(12.dp))
+        TitanCard {
+            SettingsRow(
+                Icons.Default.Devices, Brand, "Подключённые устройства",
+                if (usage?.full == true) "Все места заняты · Как освободить место" else DeviceHelp.MANAGE,
+                chevron = true, onClick = { showDevices = true; state.loadAccount() },
+            ) {
+                if (usage != null) Text(usage.label, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = if (usage.full) Orange else c.secondary)
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1779,7 +1788,9 @@ private fun SubscriptionPage(state: AppState, sub: Subscription) {
         }
         Spacer(Modifier.height(8.dp))
     }
-    if (showDevices) state.account?.let { DevicesDialog(it) { showDevices = false } }
+    if (showDevices && state.deviceHelp == null) {
+        DevicesDialog(state.account, state.accountLoading, state::loadAccount) { showDevices = false }
+    }
 }
 
 @Composable
@@ -1791,51 +1802,112 @@ private fun Feature(icon: ImageVector, text: String) {
     }
 }
 
-/** The devices that used the key, and the limit (from the bot). */
+/** A rejected key stays separate from the signed-in subscription. */
 @Composable
-private fun DevicesDialog(account: Account.Info, onDismiss: () -> Unit) {
+private fun DeviceHelpDialog(help: DeviceHelp, dismiss: () -> Unit) {
+    var info by remember(help) { mutableStateOf<Account.Info?>(null) }
+    var loading by remember(help) { mutableStateOf(help.lookup != null) }
+    var request by remember(help) { mutableIntStateOf(0) }
+    LaunchedEffect(help, request) {
+        val lookup = help.lookup ?: return@LaunchedEffect
+        loading = true
+        try {
+            info = lookup()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            info = null
+        } finally {
+            loading = false
+        }
+    }
+    DevicesDialog(info, loading, if (help.lookup != null) ({ request++ }) else null, help, dismiss)
+}
+
+@Composable
+private fun DevicesDialog(
+    account: Account.Info?,
+    loading: Boolean,
+    reload: (() -> Unit)?,
+    help: DeviceHelp? = null,
+    onDismiss: () -> Unit,
+) {
     val uri = LocalUriHandler.current
     val c = Palette.colors
+    val usage = account?.usage
+    val issue = help?.issue
+    val summary = when {
+        reload == null -> DeviceHelp.WITHOUT_KEY
+        loading -> "Проверяем лимит…"
+        usage != null -> usage.summary
+        issue == DeviceIssue.LIMIT -> DeviceIssue.LIMIT_REPLY
+        else -> null
+    }
     TitanDialog(
-        onDismiss, "Устройства",
-        "Подключено ${account.devices.size}" + if (account.deviceLimit > 0) " из ${account.deviceLimit}" else "",
-        icon = Icons.Default.Devices, width = 480.dp,
-        buttons = {
-            SecondaryButton("Открыть бота", { uri.openUri(Config.TELEGRAM_URL) }, icon = Icons.AutoMirrored.Filled.Send)
-            SecondaryButton("Закрыть", onDismiss, tint = c.secondary)
-        },
+        onDismiss, "Лимит устройств", summary,
+        icon = Icons.Default.Devices, iconColor = if (usage?.full == true) Orange else Brand, width = 490.dp,
     ) {
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.background)) {
-            if (account.devices.isEmpty()) {
-                Text("Пока ни одного устройства", color = c.secondary, modifier = Modifier.padding(16.dp))
-            }
-            account.devices.forEachIndexed { i, d ->
-                if (i > 0) RowDivider(66.dp)
-                val os = d.os.lowercase()
-                val icon = when {
-                    "ios" in os || "iphone" in d.model.lowercase() -> Icons.Default.PhoneIphone
-                    "android" in os -> Icons.Default.PhoneAndroid
-                    else -> Icons.Default.Computer
-                }
-                val ours = Account.appName(d.app).startsWith("Titan VPS") && d.model.isNotEmpty() &&
-                    "windows" in os && Hwid.model().let { m -> m.isNotEmpty() && (d.model.contains(m, true) || m.contains(d.model, true)) }
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(icon, Brand, 38.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(d.model.ifEmpty { "Устройство" } + if (ours) " · это устройство" else "", fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            listOf(listOf(d.os, d.osVersion).filter { it.isNotEmpty() }.joinToString(" "), Account.appName(d.app))
-                                .filter { it.isNotEmpty() }.joinToString(" · "),
-                            fontSize = 12.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                        Account.lastSeen(d.lastSeen)?.let { Text("Активность: $it", fontSize = 12.sp, color = c.secondary) }
+        DeviceHelp.hint(issue, usage)?.let { hint ->
+            Text(hint, fontSize = 14.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+        }
+        if (!loading && usage == null && reload != null) {
+            Text(DeviceHelp.UNAVAILABLE, fontSize = 14.sp, color = c.secondary)
+            Spacer(Modifier.height(12.dp))
+        }
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.background).padding(14.dp)) {
+            Text("Докупить места", color = Brand, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(DeviceHelp.BUY, color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
+            Spacer(Modifier.height(12.dp))
+            Text("Убрать лишнее устройство", color = Brand, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(4.dp))
+            Text(DeviceHelp.REMOVE, color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        PrimaryButton("Открыть бота", { uri.openUri(Config.TELEGRAM_URL) }, icon = Icons.AutoMirrored.Filled.Send, height = 48.dp)
+        if (reload != null) {
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton("Обновить список", reload, icon = Icons.Default.Refresh, enabled = !loading)
+        }
+        help?.retry?.let { retry ->
+            Spacer(Modifier.height(10.dp))
+            SecondaryButton(if (issue == null) "Подключить" else "Повторить", { onDismiss(); retry() })
+        }
+        if (account != null && usage != null && !loading && account.devices.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.background)) {
+                account.devices.forEachIndexed { i, d ->
+                    if (i > 0) RowDivider(66.dp)
+                    val os = d.os.lowercase()
+                    val icon = when {
+                        "ios" in os || "iphone" in d.model.lowercase() -> Icons.Default.PhoneIphone
+                        "android" in os -> Icons.Default.PhoneAndroid
+                        else -> Icons.Default.Computer
+                    }
+                    val ours = Account.appName(d.app).startsWith("Titan VPS") && d.model.isNotEmpty() &&
+                        "windows" in os && Hwid.model().let { m -> m.isNotEmpty() && (d.model.contains(m, true) || m.contains(d.model, true)) }
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconTile(icon, Brand, 38.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(d.model.ifEmpty { "Устройство" } + if (ours) " · это устройство" else "", fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                listOf(listOf(d.os, d.osVersion).filter { it.isNotEmpty() }.joinToString(" "), Account.appName(d.app))
+                                    .filter { it.isNotEmpty() }.joinToString(" · "),
+                                fontSize = 12.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                            Account.lastSeen(d.lastSeen)?.let { Text("Активность: $it", fontSize = 12.sp, color = c.secondary) }
+                        }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Отвязать лишнее устройство или изменить лимит можно в боте.", fontSize = 12.sp, color = c.secondary, modifier = Modifier.padding(horizontal = 6.dp))
+        if (usage != null && account != null && usage.count > account.devices.size && !loading) {
+            Text("Полный список доступен в боте в разделе «Мои устройства».", fontSize = 13.sp, color = c.secondary, modifier = Modifier.padding(top = 8.dp))
+        }
+        Spacer(Modifier.height(10.dp))
+        SecondaryButton("Закрыть", onDismiss, tint = c.secondary)
     }
 }
 
@@ -2011,7 +2083,7 @@ private fun AccountCard(state: AppState, sub: Subscription, openSubscription: ()
                 )
             }
             state.account?.takeIf { it.devicesEnabled }?.let { acc ->
-                Text("Устройства: ${acc.devices.size}" + if (acc.deviceLimit > 0) " из ${acc.deviceLimit}" else "", fontSize = 13.sp, color = c.secondary)
+                Text("Устройства: ${acc.deviceCount}" + if (acc.deviceLimit > 0) " из ${acc.deviceLimit}" else "", fontSize = 13.sp, color = c.secondary)
             }
         }
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, Modifier.size(22.dp), tint = c.tertiary)
