@@ -62,6 +62,14 @@ private fun logCrash(e: Throwable) {
 
 fun main(args: Array<String>) {
     Thread.setDefaultUncaughtExceptionHandler { _, e -> logCrash(e) }
+    // Do not interpret additional arguments in an external URI launch as internal switches.
+    val importing = args.firstOrNull() == ImportProtocol.ARG
+    val incoming = if (importing) ImportProtocol.fromArgs(args) else null
+    if (importing && incoming == null) {
+        Splash.close()
+        javax.swing.JOptionPane.showMessageDialog(null, "Ссылка не содержит ключ подписки Titan VPS", "Titan VPS", javax.swing.JOptionPane.WARNING_MESSAGE)
+        return
+    }
     // The installer ended this app without its own shutdown (installer/titan.iss): only the
     // system proxy as it was before it, the connections' own settings too, which WinINet alone
     // sets. No window, no tray, no second copy check.
@@ -71,7 +79,9 @@ fun main(args: Array<String>) {
         kotlin.system.exitProcess(if (ok) 0 else 1)
     }
     // Already running (e.g. in the tray): that copy shows its window instead.
-    val instance = SingleInstance.claim(waitMs = if ("--elevated" in args) 10_000 else 0) ?: run { Splash.close(); return }
+    val instance = SingleInstance.claim(
+        waitMs = if ("--elevated" in args) 10_000 else 0, incoming = incoming,
+    ) ?: run { Splash.close(); return }
     // Started with Windows: straight to the tray.
     val startHidden = "--autostart" in args
     Splash.step("Загружаем настройки и подписку…", 0.3f)
@@ -96,7 +106,13 @@ fun main(args: Array<String>) {
             // «Новости» too (at most once a minute; usually a 304).
             state.refreshNews()
         }
-        androidx.compose.runtime.LaunchedEffect(Unit) { instance.onShow { show() } }
+        androidx.compose.runtime.LaunchedEffect(Unit) {
+            incoming?.let(state::importSubscription)
+            for (url in instance.requests) {
+                show()
+                if (url != null) state.importSubscription(url)
+            }
+        }
         val quit = {
             // Turn the system proxy off before quitting, or Windows loses internet.
             state.shutdown()

@@ -110,6 +110,7 @@ object Links {
 
     /** Our subscription URL inside pasted text (plain, deep links, percent-encoded). */
     fun find(text: String): String? {
+        SubscriptionImport.parse(text, ::isAllowed)?.let { return it }
         val decoded = runCatching { URLDecoder.decode(text, "UTF-8") }.getOrDefault(text)
         for (t in listOf(text, decoded)) {
             for (m in pattern.findAll(t)) {

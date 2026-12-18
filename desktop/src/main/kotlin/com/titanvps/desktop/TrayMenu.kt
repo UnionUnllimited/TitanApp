@@ -314,8 +314,8 @@ class TitanTray(private val state: AppState, private val showWindow: () -> Unit,
             Item("Импорт из буфера обмена", onHover = ::closeSubLater) {
                 closeMenu()
                 val text = runCatching { Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as String }.getOrNull()
-                if (text != null && Links.find(text) != null) state.activate(text)
-                else state.showToast("В буфере обмена нет ключа Titan VPS", Toast.Kind.WARNING)
+                val url = text?.let(Links::find)
+                if (url != null) state.importSubscription(url) else state.importQr()
                 showWindow()
             }
             Separator()

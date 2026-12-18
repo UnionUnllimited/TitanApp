@@ -233,6 +233,7 @@ fun App(state: AppState) {
             if (state.updateDialog) UpdateDialog(state)
             if (state.needAdmin) AdminDialog(state)
             state.deviceHelp?.let { DeviceHelpDialog(it, state::dismissDeviceHelp) }
+            ConfirmSubscriptionImport(state)
         }
     }
 }
@@ -461,7 +462,7 @@ private fun Welcome(state: AppState) {
                     LogoTitle(34.sp)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Вставьте ключ подписки из бота или личного кабинета — и VPN включится сразу",
+                        "Вставьте ключ или выберите QR-код из личного кабинета. VPN включится сразу.",
                         fontSize = 15.sp, color = c.secondary, textAlign = TextAlign.Center, lineHeight = 20.sp,
                     )
                 }
@@ -478,7 +479,13 @@ private fun Welcome(state: AppState) {
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    SecondaryButton("Вставить из буфера", { clipboard.getText()?.text?.trim()?.let { key = it } }, icon = Icons.Default.ContentPaste, height = 50.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SecondaryButton("Вставить", {
+                            val text = clipboard.getText()?.text?.trim()
+                            if (text.isNullOrEmpty()) state.importQr() else key = text
+                        }, Modifier.weight(1f), icon = Icons.Default.ContentPaste, enabled = !state.busy, height = 50.dp)
+                        SubscriptionQrButton(state, Modifier.weight(1f))
+                    }
                     Spacer(Modifier.height(10.dp))
                     PrimaryButton(
                         "Подключить", ::connect, icon = Icons.Default.VerifiedUser,
@@ -498,7 +505,7 @@ private fun Welcome(state: AppState) {
                     Spacer(Modifier.height(12.dp))
                     Step(2, "Оформите подписку или продлите её")
                     Spacer(Modifier.height(12.dp))
-                    Step(3, "Скопируйте ссылку-ключ и вставьте её выше")
+                    Step(3, "В кабинете выберите TitanVPS и нажмите «Автодобавление» или откройте QR-код")
                     Spacer(Modifier.height(16.dp))
                     val uri = LocalUriHandler.current
                     SecondaryButton("Открыть бота", { uri.openUri(Config.TELEGRAM_URL) }, icon = Icons.AutoMirrored.Filled.Send, height = 48.dp)
@@ -1748,6 +1755,8 @@ private fun SubscriptionPage(state: AppState, sub: Subscription) {
             { if (cabinetLink != null) showCabinet = true else uri.openUri(state.openCabinetUrl()) },
             icon = Icons.Default.AccountCircle,
         )
+        Spacer(Modifier.height(12.dp))
+        SubscriptionQrButton(state)
         val usage = state.account?.usage
         Spacer(Modifier.height(12.dp))
         TitanCard {

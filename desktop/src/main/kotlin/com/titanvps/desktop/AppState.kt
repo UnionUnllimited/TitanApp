@@ -275,6 +275,45 @@ class AppState {
      */
     private var keyGen = 0
 
+    var readingQr by mutableStateOf(false)
+        private set
+
+    fun importQr(file: java.io.File? = null) {
+        if (readingQr) return
+        val gen = keyGen
+        readingQr = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { if (file == null) QrImages.clipboard() else QrImages.file(file) }.getOrNull()
+                }
+                if (keyGen != gen) return@launch
+                if (result != null) importSubscription(result)
+                else showToast("Не удалось прочитать QR-код. Выберите более чёткое изображение.", Toast.Kind.WARNING)
+            } finally { readingQr = false }
+        }
+    }
+
+    private var replacement by mutableStateOf<String?>(null)
+    val replacingSubscription: Boolean get() = replacement != null
+
+    /** Auto-import only a whole, validated URI. Never silently replace a different account. */
+    fun importSubscription(raw: String) {
+        val url = SubscriptionImport.parse(raw, Links::isAllowed)
+        when {
+            url == null -> showToast("Это не ключ подписки Titan VPS", Toast.Kind.WARNING)
+            replacement != null -> return
+            subscription?.url != null && subscription?.url != url -> replacement = url
+            else -> activate(url)
+        }
+    }
+
+    fun finishImport(confirm: Boolean) {
+        val url = replacement ?: return
+        replacement = null
+        if (confirm) activate(url)
+    }
+
     /** Adds the key and connects right away (same as Android and iPhone); on another key while on, reconnects. */
     fun activate(text: String) {
         dismissDeviceHelp()
@@ -1320,6 +1359,7 @@ class AppState {
     fun openCabinetUrl(): String = subscription?.info?.webPageUrl ?: Config.TELEGRAM_URL
 
     fun logout() {
+        replacement = null
         // A running Пинг ends here (as on Android and iPhone): no «Стоп» on the next key's
         // Главная, no old results on its list.
         stopPing()

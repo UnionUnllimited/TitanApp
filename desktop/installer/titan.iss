@@ -37,6 +37,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 CloseApplications=force
 RestartApplications=no
+ChangesAssociations=yes
 
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
@@ -63,6 +64,15 @@ Type: filesandordirs; Name: "{app}\runtime"
 Name: "{userprograms}\Titan VPS"; Filename: "{app}\Titan VPS.exe"
 Name: "{userdesktop}\Titan VPS"; Filename: "{app}\Titan VPS.exe"; Tasks: desktopicon
 
+[Registry]
+; Per-user handlers for the cabinet. Preserve protocols owned by a different program.
+Root: HKCU; Subkey: "Software\Classes\titan"; ValueType: string; ValueName: ""; ValueData: "URL:Titan VPS"; Check: CanRegister('titan')
+Root: HKCU; Subkey: "Software\Classes\titan"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: CanRegister('titan')
+Root: HKCU; Subkey: "Software\Classes\titan\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Titan VPS.exe"" --import-url ""%1"""; Check: CanRegister('titan')
+Root: HKCU; Subkey: "Software\Classes\titanvps"; ValueType: string; ValueName: ""; ValueData: "URL:Titan VPS"; Check: CanRegister('titanvps')
+Root: HKCU; Subkey: "Software\Classes\titanvps"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: CanRegister('titanvps')
+Root: HKCU; Subkey: "Software\Classes\titanvps\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Titan VPS.exe"" --import-url ""%1"""; Check: CanRegister('titanvps')
+
 [Run]
 Filename: "{app}\Titan VPS.exe"; Description: "Запустить Titan VPS"; Flags: nowait postinstall skipifsilent
 ; After a silent update from the app: start it again.
@@ -72,6 +82,37 @@ Filename: "{app}\Titan VPS.exe"; Flags: nowait; Check: WizardSilent
 Type: filesandordirs; Name: "{app}"
 
 [Code]
+function IsTitanCommand(Command: String): Boolean;
+begin
+  Result := Pos(Lowercase(ExpandConstant('"{app}\Titan VPS.exe" ')), Lowercase(Command)) = 1;
+end;
+
+function CanRegister(Scheme: String): Boolean;
+var
+  Existing: String;
+begin
+  Result := not RegQueryStringValue(HKCR, Scheme + '\shell\open\command', '', Existing);
+  if not Result then
+    Result := (Existing = '') or IsTitanCommand(Existing);
+end;
+
+procedure RemoveProtocol(Scheme: String);
+var
+  Existing, Key: String;
+begin
+  Key := 'Software\Classes\' + Scheme;
+  if RegQueryStringValue(HKCU, Key + '\shell\open\command', '', Existing) and IsTitanCommand(Existing) then
+  begin
+    RegDeleteValue(HKCU, Key + '\shell\open\command', '');
+    RegDeleteKeyIfEmpty(HKCU, Key + '\shell\open\command');
+    RegDeleteKeyIfEmpty(HKCU, Key + '\shell\open');
+    RegDeleteKeyIfEmpty(HKCU, Key + '\shell');
+    RegDeleteValue(HKCU, Key, 'URL Protocol');
+    RegDeleteValue(HKCU, Key, '');
+    RegDeleteKeyIfEmpty(HKCU, Key);
+  end;
+end;
+
 // Text for a PowerShell single-quoted string: its quote marks doubled, the curly ones too
 // (PowerShell takes them for quotes as well), or a profile folder like O'Brien breaks the command.
 function PsQuoted(S: String): String;
@@ -230,6 +271,8 @@ begin
     // Its files are still here: the app itself puts everything back; nothing starts after this.
     if StopApp(ExpandConstant('{app}')) then
       RestoreProxy(ExpandConstant('{app}\Titan VPS.exe'));
+    RemoveProtocol('titan');
+    RemoveProtocol('titanvps');
     RemoveAutostart;
   end;
 end;
