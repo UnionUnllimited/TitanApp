@@ -1,5 +1,6 @@
 package com.titanvps.app.data
 
+import com.titanvps.app.BuildConfig
 import java.net.URI
 import java.net.URLDecoder
 
@@ -54,5 +55,15 @@ class DeepLinks(private val allowedHosts: Set<String>) {
     companion object {
         fun parseHosts(csv: String): Set<String> =
             csv.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+
+        private val hosts = parseHosts(BuildConfig.SUB_HOSTS)
+        private val mirrors = parseHosts(BuildConfig.SUB_MIRRORS).intersect(hosts)
+
+        /** Accepting a new key domain doesn't make it a fallback for existing keys. */
+        fun requestHosts(url: String): List<String> {
+            val host = runCatching { URI(url).host?.lowercase() }.getOrNull()
+                ?.takeIf { it in hosts } ?: return emptyList()
+            return if (host in mirrors) listOf(host) + (mirrors - host) else listOf(host)
+        }
     }
 }

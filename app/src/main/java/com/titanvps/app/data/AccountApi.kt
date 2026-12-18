@@ -1,6 +1,5 @@
 package com.titanvps.app.data
 
-import com.titanvps.app.BuildConfig
 import com.titanvps.app.vpn.VpnStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * The bot's public summary of a subscription (GET /api/sub/{uuid}/info): account
  * status and the devices that used the key. No secrets — the key's UUID is the access.
  *
- * Asked on the subscription's own host (api1/api2), whose nginx forwards only this path
+ * Asked on the subscription's own host, whose nginx forwards only this path
  * to the bot: the bot's real domain and IP never appear in the app or its traffic.
  */
 object AccountApi {
@@ -50,9 +49,7 @@ object AccountApi {
 
     suspend fun fetch(subscriptionUrl: String): Info? = withContext(Dispatchers.IO) {
         val uuid = uuidOf(subscriptionUrl) ?: return@withContext null
-        // The subscription's own host first, then the other one (api1 ↔ api2).
-        val hosts = (listOfNotNull(runCatching { java.net.URI(subscriptionUrl).host }.getOrNull()) +
-            BuildConfig.SUB_HOSTS.split(',').map { it.trim() }).filter { it.isNotEmpty() }.distinct()
+        val hosts = DeepLinks.requestHosts(subscriptionUrl)
         // Direct first (our app bypasses the tunnel); through the VPN if that's blocked.
         val clients = listOfNotNull(direct, viaVpn())
         var last: Exception? = null

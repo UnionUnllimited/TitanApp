@@ -154,8 +154,7 @@ class SubscriptionRepository(private val context: Context) {
     /** Same URL on the other allowed hosts. */
     private fun alternates(url: String): List<String> {
         val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return emptyList()
-        val host = uri.host?.lowercase() ?: return emptyList()
-        return hosts.filter { it != host }.map { url.replaceFirst(uri.rawAuthority, it) }
+        return DeepLinks.requestHosts(url).drop(1).map { url.replaceFirst(uri.rawAuthority, it) }
     }
 
     private fun download(url: String, userAgent: String): Pair<SubscriptionInfo, String> {

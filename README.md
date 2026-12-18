@@ -39,10 +39,15 @@
 `gradle.properties`:
 
 ```properties
-titan.subHosts=api1.titanvps.su,api2.titanvps.online   # единственные разрешённые домены ключей
-titan.appLinkHost=sub.titanvps.ru       # домен для App Links
+titan.subHosts=api1.titanvps.su,api2.titanvps.online,api.titanvps.vip
+titan.subMirrors=api1.titanvps.su,api2.titanvps.online
+titan.appLinkHost=api1.titanvps.su
+titan.extraAppLinkHost=api.titanvps.vip
 titan.telegramUrl=https://t.me/titanvps_bot
 ```
+
+Приложение принимает ключи с доменов из `titan.subHosts`. Только домены из
+`titan.subMirrors` повторяют запросы подписки и аккаунта друг за друга.
 
 Иконка лежит в `app/src/main/res/drawable/ic_launcher_foreground.xml`, цвета в `ui/theme/Theme.kt`.
 
@@ -59,7 +64,9 @@ titan.telegramUrl=https://t.me/titanvps_bot
    Telegram не открывает кастомные схемы из inline-кнопок, поэтому в боте давайте кнопку
    на https-страницу подписки. Можно настроить App Link (пункт 3), тогда
    `https://sub.домен/<shortUuid>` сразу откроет приложение.
-3. **App Links (необязательно).** Разместите на `https://<appLinkHost>/.well-known/assetlinks.json`:
+3. **App Links (необязательно).** Чтобы Android открывал HTTPS-ссылки в приложении,
+   разместите файл `/.well-known/assetlinks.json` на каждом домене из `titan.appLinkHost`
+   и `titan.extraAppLinkHost`. Для вставки ключа достаточно добавить домен в `titan.subHosts`.
    ```json
    [{
      "relation": ["delegate_permission/common.handle_all_urls"],

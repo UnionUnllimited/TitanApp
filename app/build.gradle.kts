@@ -45,9 +45,11 @@ android {
         versionName = "0.1.$build"
 
         buildConfigField("String", "SUB_HOSTS", "\"${prop("titan.subHosts")}\"")
+        buildConfigField("String", "SUB_MIRRORS", "\"${prop("titan.subMirrors")}\"")
         buildConfigField("String", "TELEGRAM_URL", "\"${prop("titan.telegramUrl")}\"")
         buildConfigField("String", "UPDATES_URL", "\"$updatesUrl\"")
         manifestPlaceholders["appLinkHost"] = prop("titan.appLinkHost")
+        manifestPlaceholders["extraAppLinkHost"] = prop("titan.extraAppLinkHost")
     }
 
     // One key for every build (CI runners otherwise sign with a random debug key, and

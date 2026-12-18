@@ -56,6 +56,7 @@ import com.titanvps.app.BuildConfig
 import com.titanvps.app.TitanApp
 import com.titanvps.app.core.Plugins
 import com.titanvps.app.core.XrayConfigs
+import com.titanvps.app.data.DeepLinks
 import com.titanvps.app.data.Fmt
 import com.titanvps.app.data.NetworkMonitor
 import com.titanvps.app.data.NewsRepository
@@ -381,8 +382,7 @@ private object TechChecks {
     /** Where app updates come from (Yandex Object Storage, the Updater). */
     private const val UPDATES_URL = "https://storage.yandexcloud.net"
 
-    val ACCESS_URLS = listOf(
-        "https://api1.titanvps.su", "https://api2.titanvps.online",
+    val ACCESS_URLS = DeepLinks.parseHosts(BuildConfig.SUB_HOSTS).map { "https://$it" } + listOf(
         UPDATES_URL, "https://t.me",
         "https://www.google.com", "https://www.youtube.com", "https://www.instagram.com",
         "https://ya.ru", "https://vk.com", "https://www.gosuslugi.ru",
