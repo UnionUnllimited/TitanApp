@@ -120,7 +120,10 @@ class MainActivity : ComponentActivity() {
             return
         }
         val data = intent?.dataString ?: return
-        if (intent.action == Intent.ACTION_VIEW) viewModel.activate(data)
+        if (intent.action == Intent.ACTION_VIEW) {
+            intent.data = null
+            viewModel.importSubscription(data)
+        }
     }
 
     private fun connect() {

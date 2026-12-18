@@ -149,6 +149,7 @@ internal fun WelcomeScreen(viewModel: MainViewModel, busy: Boolean) {
             ) {
                 Header(Modifier.padding(top = 36.dp).rise(progress, 16.dp))
                 KeyCard(
+                    viewModel = viewModel,
                     key = key,
                     onKeyChange = { key = it },
                     valid = valid,
@@ -193,7 +194,7 @@ private fun Header(modifier: Modifier) {
             style = TextStyle(brush = LogoGradient, fontSize = fixedSp(34f), fontWeight = FontWeight.ExtraBold),
         )
         Text(
-            "Вставьте ключ подписки из бота или личного кабинета — и VPN включится сразу",
+            "Вставьте ключ или отсканируйте QR-код из личного кабинета. VPN включится сразу.",
             color = Titan.palette.textSecondary,
             fontSize = 15.sp,
             textAlign = TextAlign.Center,
@@ -204,6 +205,7 @@ private fun Header(modifier: Modifier) {
 /** The see-through card the key goes in: field, paste, connect. */
 @Composable
 private fun KeyCard(
+    viewModel: MainViewModel,
     key: String,
     onKeyChange: (String) -> Unit,
     valid: Boolean,
@@ -309,7 +311,10 @@ private fun KeyCard(
                 fontSize = 12.sp,
             )
         }
-        SecondaryButton("Вставить из буфера", onPaste, icon = Icons.Filled.ContentPaste, minHeight = 50.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SecondaryButton("Вставить", onPaste, Modifier.weight(1f), icon = Icons.Filled.ContentPaste, enabled = !busy)
+            SubscriptionQrButton(viewModel, busy, modifier = Modifier.weight(1f))
+        }
         PrimaryButton(
             "Подключить",
             onConnect,
@@ -343,7 +348,7 @@ private fun Steps(onOpenBot: () -> Unit, modifier: Modifier) {
         Text("Где взять ключ", fontSize = 16.sp, fontWeight = FontWeight.Bold)
         Step(1, "Откройте нашего бота в Telegram")
         Step(2, "Оформите подписку или продлите её")
-        Step(3, "Скопируйте ссылку-ключ и вставьте её выше")
+        Step(3, "В кабинете выберите TitanVPS и нажмите «Автодобавление» или откройте QR-код")
         SecondaryButton(
             "Открыть бота",
             onOpenBot,

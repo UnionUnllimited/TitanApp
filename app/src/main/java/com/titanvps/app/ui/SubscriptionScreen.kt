@@ -212,6 +212,7 @@ internal fun SubscriptionScreen(viewModel: MainViewModel, sub: Subscription, scr
                         icon = TitanIcons.Crown,
                     )
                     SecondaryButton("Личный кабинет", { viewModel.openCabinet() }, icon = Icons.Filled.AccountCircle)
+                    SubscriptionQrButton(viewModel, busy, sub.url)
 
                     val usage = account?.usage
                     TitanCard {

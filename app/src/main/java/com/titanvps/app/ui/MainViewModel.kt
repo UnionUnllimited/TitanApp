@@ -108,6 +108,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _message = MutableStateFlow<String?>(null)
     val message = _message.asStateFlow()
 
+    // A replacement is held in memory only, never in the activity's saved state.
+    private val pendingImport = MutableStateFlow<String?>(null)
+    val replacement = pendingImport.asStateFlow()
+
+    fun importSubscription(raw: String) {
+        val url = repo.deepLinks.extractSubscriptionUrl(raw)
+        val current = subscription.value?.url
+        when {
+            url == null -> _message.value = "Это не ключ подписки Titan VPS"
+            pendingImport.value != null -> return
+            current != null && current != url -> pendingImport.value = url
+            else -> activate(url)
+        }
+    }
+
+    fun finishImport(confirm: Boolean) {
+        val url = pendingImport.value ?: return
+        pendingImport.value = null
+        if (confirm) activate(url)
+    }
+
+    fun qrError() {
+        _message.value = "Не удалось прочитать QR-код. Выберите более чёткое изображение."
+    }
+
     /** serverId → delay ms (-1 = unreachable). */
     private val _pings = MutableStateFlow<Map<String, Long>>(emptyMap())
     val pings = _pings.asStateFlow()
@@ -256,12 +281,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun activate(link: String) = launchBusy(activation = link) {
         dismissDeviceHelp()
-        val first = repo.subscription.value == null
+        val previous = repo.subscription.value?.url
         repo.activate(link)
         dismissDeviceHelp()
         loadAccount()
         _message.value = "Подписка подключена"
-        if (first || vpnState.value !is VpnState.Connected) _connectRequests.send(Unit)
+        if (previous != repo.subscription.value?.url || vpnState.value !is VpnState.Connected) {
+            _connectRequests.send(Unit)
+        }
     }
 
     fun refresh(silent: Boolean = false) = launchBusy(silent) {
@@ -339,6 +366,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * cabinet's session lived in memory only. The app's own settings stay.
      */
     fun logout() {
+        pendingImport.value = null
         disconnect()
         stopPing()
         repo.logout()

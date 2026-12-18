@@ -135,6 +135,8 @@ dependencies {
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.okhttp)
     implementation(libs.jsoup)
+    implementation("com.google.zxing:core:3.5.4")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
