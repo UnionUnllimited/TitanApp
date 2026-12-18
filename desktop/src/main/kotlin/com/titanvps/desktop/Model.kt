@@ -6,7 +6,8 @@ import java.util.Base64
 
 /** Same rules as the Android app (hosts, headers, Страны / Обходы). */
 object Config {
-    val HOSTS = setOf("api1.titanvps.su", "api2.titanvps.online")
+    val MIRRORS = setOf("api1.titanvps.su", "api2.titanvps.online")
+    val HOSTS = MIRRORS + "api.titanvps.vip"
     const val TELEGRAM_URL = "https://t.me/TitanVPS_bot"
     /** Our User-Agent everywhere: "Titan(Windows/<version>)" (Android and iOS the same way). */
     val TITAN_UA = "Titan(Windows/${System.getProperty("jpackage.app-version") ?: "dev"})"
@@ -119,11 +120,17 @@ object Links {
         return null
     }
 
-    /** Same path on the other allowed hosts (api1 ↔ api2). */
+    /** Accepting a new key domain doesn't make it a fallback for existing keys. */
+    fun requestHosts(url: String): List<String> {
+        val host = runCatching { URI(url).host?.lowercase() }.getOrNull()
+            ?.takeIf { it in Config.HOSTS } ?: return emptyList()
+        return if (host in Config.MIRRORS) listOf(host) + (Config.MIRRORS - host) else listOf(host)
+    }
+
+    /** Same path on the subscription's mirrors, if any. */
     fun alternates(url: String): List<String> {
         val uri = runCatching { URI(url) }.getOrNull() ?: return emptyList()
-        val host = uri.host?.lowercase() ?: return emptyList()
-        return Config.HOSTS.filter { it != host }.map { url.replaceFirst(uri.rawAuthority, it) }
+        return requestHosts(url).drop(1).map { url.replaceFirst(uri.rawAuthority, it) }
     }
 }
 

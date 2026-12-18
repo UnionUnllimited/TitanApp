@@ -38,7 +38,7 @@ object Account {
     /** [proxyPort]: our local HTTP inbound when connected (0 = direct only). */
     fun fetch(subscriptionUrl: String, proxyPort: Int): Info? {
         val uuid = uuidOf(subscriptionUrl) ?: return null
-        val hosts = (listOfNotNull(runCatching { java.net.URI(subscriptionUrl).host }.getOrNull()) + Config.HOSTS).distinct()
+        val hosts = Links.requestHosts(subscriptionUrl)
         val clients = listOfNotNull(
             client(Proxy.NO_PROXY),
             proxyPort.takeIf { it > 0 }?.let { client(Proxy(Proxy.Type.HTTP, InetSocketAddress("127.0.0.1", it))) },

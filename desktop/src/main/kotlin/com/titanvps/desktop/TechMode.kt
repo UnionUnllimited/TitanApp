@@ -105,8 +105,7 @@ object TechMode {
     /** Where app updates come from (Updater: Yandex Object Storage), whichever bucket the build has. */
     const val UPDATES_HOST = "https://storage.yandexcloud.net"
 
-    val ACCESS = listOf(
-        "https://api1.titanvps.su", "https://api2.titanvps.online",
+    val ACCESS = Config.HOSTS.map { "https://$it" } + listOf(
         UPDATES_HOST, "https://t.me",
         "https://www.google.com", "https://www.youtube.com", "https://www.instagram.com",
         "https://ya.ru", "https://vk.com", "https://www.gosuslugi.ru",
